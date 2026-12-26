@@ -2,7 +2,7 @@
     Spike evolved HUB
     Juego: HIMO Spike Evolved
     UI: Obsidian
-    Tabs: Defense (Auto Dive estilo Eze Hub, Landing Marker, Auto Block) / Serving (Curve Serve, Auto Serve, Super Serve, Aim Assist) / Blatant (Hitbox Expander, Hitbox Visualizer, Ball Tracer, Infinite Jump, No Cooldowns) / Misc (Infinite Stamina, Reach, Infinite Solar Burn, Combat HUD + Combat: Auto Spike Timing, Auto Bump, Perfect Set (Alta/Rapida, ping o companero), Force Sweet Spot, Curve Spike, Payload Boost) / Player (Jump Height, Traits: Trait Spoofer todos los traits + Presets + Max Trait Tier + Trait Tier Editor + Snipe Exploit + Snipe Force Super + Sin limite 6 + Owner Bypass local + Ability Ready Spoof)
+    Tabs: Defense (Auto Dive estilo Eze Hub, Landing Marker, Auto Block) / Serving (Curve Serve, Auto Serve, Super Serve, Aim Assist) / Blatant (Hitbox Expander, Hitbox Visualizer, Ball Tracer, Infinite Jump, No Cooldowns) / Misc (Infinite Stamina, Reach, Infinite Solar Burn, Combat HUD + Combat: Auto Spike Timing, Auto Bump, Perfect Set (Alta/Rapida, ping o companero), Force Sweet Spot, Curve Spike, Payload Boost, Automation: Auto Ability Trigger, Auto Double Jump, Auto Air Dash, Auto Set Ping) / Player (Jump Height, Walk Speed, Traits: Trait Spoofer todos los traits + Presets + Max Trait Tier + Trait Tier Editor + Snipe Exploit + Snipe Force Super + Sin limite 6 + Owner Bypass local + Ability Ready Spoof)
 --]]
 
 local Players = game:GetService("Players")
@@ -117,6 +117,10 @@ local State = {
     aimAssist = false,
     aimAssistMode = "Esquina",
     aimAssistCorner = "Random",
+    autoAbility = false,
+    autoDoubleJump = false,
+    autoAirDash = false,
+    autoSetPing = false,
     combatHud = false,
     traitSpoofer = false,
     spoofedTraits = {},
@@ -134,6 +138,8 @@ local State = {
     jumpHeightPercent = 100,
     jumpHeightMult = 1,
     jumpPowerFactor = 1,
+    walkSpeedPercent = 100,
+    walkSpeedMult = 1,
 }
 
 --// Tokens de traits que acepta el juego (Config.Traits). Se usa tambien para
@@ -549,6 +555,10 @@ local reachFiring = false
 local perfectSetAutoActive = false
 local applyPerfectSetAim = nil
 local applyAimAssist = nil
+local autoAbilityNextT = 0
+local autoMoveNextT = 0
+local autoSetPingNextT = 0
+local autoAbilityLastFire = {}
 local staminaHookInstalled = false
 local function ensureStaminaHook()
     if staminaHookInstalled then
@@ -778,16 +788,18 @@ if not inputRemote then
     end)
 end
 
---// Player: Jump Height
+--// Player: Jump Height + Walk Speed
 local jumpHumanoid = nil
 local jumpHookInstalled = false
 local jumpFallbackGrounded = true
+local jumpWalkRawSpeed = nil
 local jumpCharConnection = nil
 
 local function refreshJumpHumanoid()
     local char = LocalPlayer.Character
     jumpHumanoid = char and char:FindFirstChildOfClass("Humanoid") or nil
     jumpFallbackGrounded = true
+    jumpWalkRawSpeed = nil
 end
 
 refreshJumpHumanoid()
@@ -800,6 +812,24 @@ local function setJumpHeightPercent(percent)
     State.jumpHeightPercent = value
     State.jumpHeightMult = value / 100
     State.jumpPowerFactor = math.sqrt(State.jumpHeightMult)
+end
+
+local function setWalkSpeedPercent(percent)
+    local value = math.clamp(tonumber(percent) or 100, 50, 300)
+    State.walkSpeedPercent = value
+    State.walkSpeedMult = value / 100
+    if jumpHumanoid then
+        local base = jumpWalkRawSpeed
+        if not base or base <= 0 then
+            base = (Config and Config.Player and tonumber(Config.Player.WalkSpeed)) or 16
+        end
+        jumpWalkRawSpeed = base
+        if jumpHookInstalled then
+            jumpHumanoid.WalkSpeed = base
+        else
+            jumpHumanoid.WalkSpeed = base * (State.walkSpeedMult or 1)
+        end
+    end
 end
 
 local function installJumpHook()
@@ -820,6 +850,12 @@ local function installJumpHook()
                     end
                 elseif property == "JumpHeight" then
                     local mult = State.jumpHeightMult or 1
+                    if mult ~= 1 then
+                        value = value * mult
+                    end
+                elseif property == "WalkSpeed" then
+                    jumpWalkRawSpeed = value
+                    local mult = State.walkSpeedMult or 1
                     if mult ~= 1 then
                         value = value * mult
                     end
@@ -1295,6 +1331,60 @@ PayloadGroup:AddToggle("SpikeEvolvedPayloadCharge", {
 })
 PayloadGroup:AddLabel("Solo modifica el payload cliente (Input). El servidor puede aceptarlo o revalidarlo.", true)
 
+local AutomationGroup = Tabs.Misc:AddGroupbox({
+    Side = "Left",
+    Name = "Automation",
+    Description = "Auto habilidades, movimiento y ping",
+    IconName = "zap",
+})
+
+AutomationGroup:AddToggle("SpikeEvolvedAutoAbility", {
+    Text = "Auto Ability Trigger",
+    Tooltip = "Cada ~0.15s pide a InputCtl._getTriggerAbilityOrder() la lista de habilidades y dispara la lista con menor ultima ejecucion via _fireTriggerAbilityById (Stop Time, Himo Freeze, Starlight, Zero Set, Mirage, Typhoon Clutch), con 1.25s minimo por habilidad. Combina con Trait Spoofer, Owner Bypass y Ability Ready Spoof. Solo cliente.",
+    Default = false,
+    Callback = function(value)
+        State.autoAbility = value == true
+        if State.autoAbility then
+            ensureStaminaHook()
+        end
+    end,
+})
+AutomationGroup:AddToggle("SpikeEvolvedAutoDoubleJump", {
+    Text = "Auto Double Jump",
+    Tooltip = "En el aire llama InputCtl.DoubleJump() cada ~0.1s. Requiere el trait double_jump (real o spoofeado). El propio InputCtl limita a un doble salto por salto.",
+    Default = false,
+    Callback = function(value)
+        State.autoDoubleJump = value == true
+        if State.autoDoubleJump then
+            ensureStaminaHook()
+        end
+    end,
+})
+AutomationGroup:AddToggle("SpikeEvolvedAutoAirDash", {
+    Text = "Auto Air Dash",
+    Tooltip = "En el aire llama InputCtl.AirDash(true, true) cada ~0.1s (direccion hacia la trayectoria predicha del balon). Requiere el trait air_dash (real o spoofeado). Un air dash por salto.",
+    Default = false,
+    Callback = function(value)
+        State.autoAirDash = value == true
+        if State.autoAirDash then
+            ensureStaminaHook()
+        end
+    end,
+})
+AutomationGroup:AddToggle("SpikeEvolvedAutoSetPing", {
+    Text = "Auto Set Ping",
+    Tooltip = "Envia el remoto Input 'ping' cada 2.5s con un objetivo en tu propio lado de la cancha (cerca de la red; esquina o centro segun Aim Assist Mode y Corner, ignorando Ping/Companero). Solo cliente.",
+    Default = false,
+    Callback = function(value)
+        State.autoSetPing = value == true
+        if State.autoSetPing then
+            autoSetPingNextT = 0
+            ensureStaminaHook()
+        end
+    end,
+})
+AutomationGroup:AddLabel("Requiere traits reales o spoofeados (double_jump, air_dash, etc.) y gates locales pasados. El servidor decide si acepta.", true)
+
 local PlayerGroup = Tabs.Player:AddGroupbox({
     Side = "Left",
     Name = "Player",
@@ -1315,6 +1405,20 @@ PlayerGroup:AddSlider("SpikeEvolvedJumpHeight", {
     end,
 })
 PlayerGroup:AddLabel("100% = salto normal. 200% = salto al doble de altura.", true)
+
+PlayerGroup:AddSlider("SpikeEvolvedWalkSpeed", {
+    Text = "Walk Speed",
+    Tooltip = "Velocidad de movimiento. 100% = normal; 200% = doble. Escala las asignaciones de Humanoid.WalkSpeed hechas por el cliente. Solo cliente.",
+    Min = 50,
+    Max = 300,
+    Default = 100,
+    Rounding = 0,
+    Suffix = "%",
+    Callback = function(value)
+        setWalkSpeedPercent(value)
+    end,
+})
+PlayerGroup:AddLabel("100% = velocidad normal. Escala Humanoid.WalkSpeed en el cliente.", true)
 
 local TraitsGroup = Tabs.Player:AddGroupbox({
     Side = "Right",
@@ -4044,6 +4148,138 @@ local function updateAutoDiveEze(char, hum, hrp, now, staminaText)
     )
 end
 
+--// Automation: Auto Ability, Auto Double Jump, Auto Air Dash, Auto Set Ping
+local function updateAutoMovement(now)
+    if not (State.autoDoubleJump or State.autoAirDash) then
+        return
+    end
+    if not InputCtl or InputCtl.Enabled == false then
+        return
+    end
+    if type(InputCtl.IsTyping) == "function" and InputCtl.IsTyping(true) then
+        return
+    end
+    if InputCtl.CursorUnlocked == true then
+        return
+    end
+    if now < autoMoveNextT then
+        return
+    end
+    local char, hum, hrp = getCharacter()
+    if not char or not hum or not hrp then
+        return
+    end
+    if hum.FloorMaterial ~= Enum.Material.Air then
+        return
+    end
+    autoMoveNextT = now + 0.1
+    local jumped = false
+    if State.autoDoubleJump and type(InputCtl.DoubleJump) == "function" then
+        local ok, result = pcall(InputCtl.DoubleJump)
+        if ok and result == true then
+            jumped = true
+        end
+    end
+    if State.autoAirDash and not jumped and type(InputCtl.AirDash) == "function" then
+        pcall(InputCtl.AirDash, true, true)
+    end
+end
+
+local function updateAutoAbility(now)
+    if not State.autoAbility then
+        return
+    end
+    if not InputCtl or InputCtl.Enabled == false then
+        return
+    end
+    if type(InputCtl.IsTyping) == "function" and InputCtl.IsTyping(true) then
+        return
+    end
+    if InputCtl.CursorUnlocked == true then
+        return
+    end
+    if now < autoAbilityNextT then
+        return
+    end
+    autoAbilityNextT = now + 0.15
+    if type(InputCtl._getTriggerAbilityOrder) ~= "function"
+        or type(InputCtl._isTriggerOneShotReady) ~= "function"
+        or type(InputCtl._fireTriggerAbilityById) ~= "function" then
+        return
+    end
+    local okOrder, order = pcall(InputCtl._getTriggerAbilityOrder)
+    if not okOrder or type(order) ~= "table" then
+        return
+    end
+    local bestId = nil
+    local bestLast = math.huge
+    for _, abilityId in ipairs(order) do
+        local last = autoAbilityLastFire[abilityId] or -100
+        if last + 1.25 <= now and last < bestLast then
+            local okReady, isReady = pcall(InputCtl._isTriggerOneShotReady, abilityId)
+            if okReady and isReady == true then
+                bestId = abilityId
+                bestLast = last
+            end
+        end
+    end
+    if bestId then
+        autoAbilityLastFire[bestId] = now
+        pcall(InputCtl._fireTriggerAbilityById, bestId, false)
+    end
+end
+
+local function updateAutoSetPing(now)
+    if not State.autoSetPing then
+        return
+    end
+    if not InputCtl or not inputRemote then
+        return
+    end
+    if InputCtl.Enabled == false or InputCtl.Serving == true then
+        return
+    end
+    if type(InputCtl.IsTyping) == "function" and InputCtl.IsTyping(true) then
+        return
+    end
+    if InputCtl.CursorUnlocked == true then
+        return
+    end
+    if now < autoSetPingNextT then
+        return
+    end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then
+        return
+    end
+    local match = InputCtl.Match
+    if not match or typeof(match.origin) ~= "Vector3" then
+        return
+    end
+    local myTeam = match.myTeam or InputCtl.Team
+    if myTeam ~= 1 and myTeam ~= 2 then
+        return
+    end
+    -- Set Ping es en tu propio lado (cerca de la red) para que el setter CPU te
+    -- ponga el pase ahi; el lado contrario es solo para remates/saques.
+    local side = myTeam == 1 and 1 or -1
+    local origin = match.origin
+    local depth = tonumber(match.depth) or 33.5
+    local halfWidth = (tonumber(match.width) or 37.5) * 0.5
+    local ownDepth = math.clamp(depth * 0.18, 3, 8)
+    local zOffset = 0
+    if (State.aimAssistMode or "Esquina") ~= "Centro" then
+        local zSign = pickFillCornerSign(side, State.aimAssistCorner or "Random")
+        zOffset = zSign * math.max(halfWidth - 1.15, 4)
+    end
+    local target = Vector3.new(origin.X - side * ownDepth, origin.Y, origin.Z + zOffset)
+    autoSetPingNextT = now + 2.5
+    pcall(function()
+        inputRemote:FireServer("ping", target)
+    end)
+end
+
 stepConnection = RunService.Stepped:Connect(function()
     if not alive then
         return
@@ -4055,6 +4291,11 @@ stepConnection = RunService.Stepped:Connect(function()
     if jumpHumanoid ~= hum then
         jumpHumanoid = hum
         jumpFallbackGrounded = true
+        jumpWalkRawSpeed = nil
+        if hum and (State.walkSpeedMult or 1) ~= 1 and type(hum.WalkSpeed) == "number" and hum.WalkSpeed > 0 then
+            jumpWalkRawSpeed = hum.WalkSpeed
+            hum.WalkSpeed = hum.WalkSpeed
+        end
     end
     if hum and hrp then
         if not jumpHookInstalled then
@@ -4097,6 +4338,9 @@ stepConnection = RunService.Stepped:Connect(function()
     if State.noCooldowns then
         pcall(tickNoCooldowns)
     end
+    pcall(updateAutoMovement, now)
+    pcall(updateAutoAbility, now)
+    pcall(updateAutoSetPing, now)
 
     if State.infiniteJump then
         pcall(updateInfiniteJump, char, hum, hrp, now)
@@ -4186,6 +4430,11 @@ if type(Library.OnUnload) == "function" then
         State.traitNoSlotLimit = false
         State.ownerTraitBypass = false
         State.abilityReadySpoof = false
+        State.autoAbility = false
+        State.autoDoubleJump = false
+        State.autoAirDash = false
+        State.autoSetPing = false
+        setWalkSpeedPercent(100)
         applyOwnerTraitBypass()
         autoSpikePhase = "idle"
         if autoBumpPhase == "pressing" then
