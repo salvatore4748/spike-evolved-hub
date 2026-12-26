@@ -3285,6 +3285,14 @@ applyAimAssist = function(action, args)
         local look, highArc = buildPerfectSetLook(hrp, target, perfectSetPlacementIsQuick())
         payload.look = look
         payload.highArc = highArc
+    elseif action == "dumpAim" and type(payload) == "table" then
+        -- dumpAim envia target y ademas payload.look (desde la camara): sincronizarlos.
+        local cam = workspace.CurrentCamera
+        local from = (cam and cam.CFrame.Position) or hrp.Position
+        local dir = target - from
+        if dir.Magnitude > 0.05 then
+            payload.look = dir.Unit
+        end
     end
     return true
 end
