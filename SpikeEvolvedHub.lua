@@ -18,10 +18,57 @@ if type(GENV.SpikeEvolvedHubUnload) == "function" then
     pcall(GENV.SpikeEvolvedHubUnload)
 end
 
-local EZE_UI_URL = "https://raw.githubusercontent.com/mechupacristopher-creator/lua/main/lib/eze_ui.lua"
-local loadOk, Library = pcall(function()
-    return loadstring(game:HttpGet(EZE_UI_URL))()
-end)
+local EZE_UI_URLS = {
+    "https://raw.githubusercontent.com/mechupacristopher-creator/lua/main/lib/eze_ui.lua",
+    "https://cdn.jsdelivr.net/gh/mechupacristopher-creator/lua@main/lib/eze_ui.lua",
+    "https://raw.githack.com/mechupacristopher-creator/lua/main/lib/eze_ui.lua",
+    "https://raw.githubusercontent.com/salvatore4748/spike-evolved-hub/main/eze_ui.lua",
+    "https://cdn.jsdelivr.net/gh/salvatore4748/spike-evolved-hub@main/eze_ui.lua",
+    "https://raw.githack.com/salvatore4748/spike-evolved-hub/main/eze_ui.lua",
+}
+
+-- GitHub raw puede responder 404/429 o HTML; probamos mirrors antes de rendirnos.
+local function fetchLuaSource(urls)
+    local lastErr = "sin URLs"
+    for _, url in ipairs(urls) do
+        local httpGet = game.HttpGet
+        if type(httpGet) ~= "function" then
+            httpGet = game.HttpGetAsync
+        end
+        if type(httpGet) ~= "function" then
+            return nil, "el executor no tiene HttpGet"
+        end
+        local ok, body = pcall(httpGet, game, url)
+        if ok and type(body) == "string" and #body > 0 then
+            local head = body:sub(1, 256)
+            if not head:match("^%s*<") and not head:match("^%s*404:") and not head:match("^%s*429:") and not head:match("^%s*{") then
+                return body
+            end
+            lastErr = "respuesta no valida (" .. tostring(#body) .. " bytes) de " .. url
+        else
+            lastErr = tostring(body)
+        end
+    end
+    return nil, lastErr
+end
+
+local EZE_UI_SOURCE, ezeFetchErr = fetchLuaSource(EZE_UI_URLS)
+local loadOk, Library = false, nil
+if EZE_UI_SOURCE then
+    local chunk, compileErr = loadstring(EZE_UI_SOURCE)
+    if chunk then
+        local runOk, result = pcall(chunk)
+        if runOk and type(result) == "table" then
+            loadOk, Library = true, result
+        else
+            loadOk, Library = false, tostring(result)
+        end
+    else
+        loadOk, Library = false, "error de compilacion: " .. tostring(compileErr)
+    end
+else
+    loadOk, Library = false, "error de descarga: " .. tostring(ezeFetchErr)
+end
 
 if not loadOk or type(Library) ~= "table" then
     warn("[Spike evolved HUB] No se pudo cargar Eze UI: " .. tostring(Library))
@@ -4371,3 +4418,4 @@ local function unloadHub()
 end
 
 GENV.SpikeEvolvedHubUnload = unloadHub
+print("[Spike evolved HUB] Cargado OK (Eze UI)")
