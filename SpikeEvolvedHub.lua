@@ -2,7 +2,7 @@
     Spike evolved HUB
     Juego: HIMO Spike Evolved
     UI: Obsidian
-    Tabs: Defense (Auto Dive estilo Eze Hub, Landing Marker, Auto Block) / Serving (Curve Serve, Auto Serve, Super Serve) / Blatant (Hitbox Expander, Hitbox Visualizer, Ball Tracer, Infinite Jump, No Cooldowns) / Misc (Infinite Stamina, Reach, Infinite Solar Burn, Combat HUD + Combat: Auto Spike Timing, Auto Bump, Perfect Set (Alta/Rapida, ping o companero), Force Sweet Spot, Curve Spike) / Player (Jump Height, Traits: Trait Spoofer + Presets + Max Trait Tier + Trait Tier Editor + Snipe Exploit + Snipe Force Super)
+    Tabs: Defense (Auto Dive estilo Eze Hub, Landing Marker, Auto Block) / Serving (Curve Serve, Auto Serve, Super Serve, Aim Assist) / Blatant (Hitbox Expander, Hitbox Visualizer, Ball Tracer, Infinite Jump, No Cooldowns) / Misc (Infinite Stamina, Reach, Infinite Solar Burn, Combat HUD + Combat: Auto Spike Timing, Auto Bump, Perfect Set (Alta/Rapida, ping o companero), Force Sweet Spot, Curve Spike, Payload Boost) / Player (Jump Height, Traits: Trait Spoofer todos los traits + Presets + Max Trait Tier + Trait Tier Editor + Snipe Exploit + Snipe Force Super + Sin limite 6 + Owner Bypass local + Ability Ready Spoof)
 --]]
 
 local Players = game:GetService("Players")
@@ -110,6 +110,13 @@ local State = {
     perfectSetPlacement = "Alta",
     autoBlock = false,
     forceSweetSpot = false,
+    payloadPowerSuper = false,
+    payloadAerial = false,
+    payloadDive = false,
+    payloadCharge = false,
+    aimAssist = false,
+    aimAssistMode = "Esquina",
+    aimAssistCorner = "Random",
     combatHud = false,
     traitSpoofer = false,
     spoofedTraits = {},
@@ -119,6 +126,9 @@ local State = {
     maxTraitTier = false,
     traitTierEditor = false,
     traitTierLevel = 5,
+    traitNoSlotLimit = false,
+    ownerTraitBypass = false,
+    abilityReadySpoof = false,
     traitPresetSlot = "1",
     traitPresets = {},
     jumpHeightPercent = 100,
@@ -128,7 +138,7 @@ local State = {
 
 --// Tokens de traits que acepta el juego (Config.Traits). Se usa tambien para
 -- el editor de tier por trait (atributo TraitTiers).
-local TRAIT_OPTIONS = {
+local PREFERRED_TRAIT_TOKENS = {
     "curve",
     "solar_flare",
     "thunder",
@@ -155,9 +165,37 @@ local TRAIT_OPTIONS = {
     "golden_ace",
 }
 
+local TRAIT_OPTIONS = {}
 local TRAIT_VALID = {}
-for _, token in ipairs(TRAIT_OPTIONS) do
-    TRAIT_VALID[token] = true
+do
+    local seen = {}
+    local function addTraitToken(token)
+        if type(token) ~= "string" or token == "" or seen[token] then
+            return
+        end
+        if Config and type(Config.Traits) == "table" and Config.Traits[token] == nil then
+            return
+        end
+        seen[token] = true
+        TRAIT_OPTIONS[#TRAIT_OPTIONS + 1] = token
+        TRAIT_VALID[token] = true
+    end
+
+    for _, token in ipairs(PREFERRED_TRAIT_TOKENS) do
+        addTraitToken(token)
+    end
+    if Config and type(Config.Traits) == "table" then
+        local rest = {}
+        for token in pairs(Config.Traits) do
+            if type(token) == "string" and not seen[token] then
+                rest[#rest + 1] = token
+            end
+        end
+        table.sort(rest)
+        for _, token in ipairs(rest) do
+            addTraitToken(token)
+        end
+    end
 end
 
 local function buildTraitTiersCSV(level)
@@ -219,6 +257,176 @@ local function applyTraitTierAttr()
         pcall(function()
             char:SetAttribute("TraitTiers", original)
         end)
+    end
+end
+
+local originalCanUseOwnerTraits = nil
+if Config and type(Config.CanUseOwnerTraits) == "function" then
+    originalCanUseOwnerTraits = Config.CanUseOwnerTraits
+end
+local ownerTraitBypassFn = nil
+
+local function applyOwnerTraitBypass()
+    if not Config or originalCanUseOwnerTraits == nil then
+        return
+    end
+    if State.ownerTraitBypass then
+        if not ownerTraitBypassFn then
+            ownerTraitBypassFn = function()
+                return true
+            end
+        end
+        if Config.CanUseOwnerTraits ~= ownerTraitBypassFn then
+            Config.CanUseOwnerTraits = ownerTraitBypassFn
+        end
+    elseif Config.CanUseOwnerTraits == ownerTraitBypassFn then
+        Config.CanUseOwnerTraits = originalCanUseOwnerTraits
+    end
+end
+
+local function spoofedZeroSetMaxStacks()
+    local zeroSetCfg = Config and Config.ZeroSet
+    local maxStacks = type(zeroSetCfg) == "table" and tonumber(zeroSetCfg.MaxStacks) or 5
+    if not maxStacks or maxStacks <= 0 then
+        maxStacks = 5
+    end
+    return maxStacks
+end
+
+local function pickFillCornerSign(side, corner)
+    if corner == "Left" then
+        return -side
+    end
+    if corner == "Right" then
+        return side
+    end
+    return (math.random() < 0.5) and side or -side
+end
+
+--// Payload Boost: fuerza campos de gameplay que el cliente envia en los
+-- remotos Input. Solo modifica el payload saliente; el servidor decide si
+-- los acepta o los revalida.
+local function applyPayloadBoosts(action, args)
+    local payload = args[3]
+    if type(payload) ~= "table" then
+        if action == "spikeStart" and State.payloadAerial then
+            local char = LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                args[3] = {
+                    airDashed = true,
+                    dashPos = hrp.Position,
+                    dashVel = hrp.AssemblyLinearVelocity,
+                }
+                args.n = math.max(tonumber(args.n) or 0, 3)
+            end
+        end
+        return
+    end
+
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    if action == "spike" then
+        if payload.power ~= nil then
+            local isDump = payload.dumpSpike == true
+            if State.payloadPowerSuper and not isDump then
+                payload.power = 1
+                payload.super = true
+                payload.gaugeFill = 1
+                payload.gaugeSuper = true
+                payload.noGauge = nil
+            end
+            if State.payloadAerial then
+                payload.thunderApex = true
+                payload.beastCharge = 1
+                payload.beastRunFrac = 1
+                payload.feintSecond = true
+                payload.usedSpikeControl = true
+                payload.autoSwing = true
+                payload.angelOvercharge = 1
+                payload.azureStackCharge = 1
+                payload.dragonOverlimit = true
+                if hrp then
+                    payload.airDashed = true
+                    payload.dashPos = hrp.Position
+                    payload.dashVel = hrp.AssemblyLinearVelocity
+                    payload.blinkPos = hrp.Position
+                    payload.blinkVel = hrp.AssemblyLinearVelocity
+                end
+                if payload.dumpSpike == true then
+                    payload.dumpSetHoldDur = 1
+                end
+            end
+        end
+        return
+    end
+
+    if action == "bump" then
+        if payload.power ~= nil and State.payloadPowerSuper then
+            payload.power = 1
+            payload.super = true
+        end
+        return
+    end
+
+    if action == "spikeStart" and State.payloadAerial and hrp then
+        payload.airDashed = true
+        payload.dashPos = hrp.Position
+        payload.dashVel = hrp.AssemblyLinearVelocity
+        return
+    end
+
+    if action == "toss" and State.payloadCharge then
+        if payload.charge ~= nil then
+            payload.charge = 1
+        end
+        return
+    end
+
+    if action == "setEnd" and State.payloadCharge then
+        if payload.charge ~= nil then
+            payload.charge = 1
+        end
+        return
+    end
+
+    if action == "dive" and State.payloadDive then
+        payload.himoChain = true
+        local currentChain = tonumber(payload.chainCount) or 0
+        local himoCfg = Config and Config.Himo
+        local maxChains = type(himoCfg) == "table" and tonumber(himoCfg.IceSlideMaxChains) or 6
+        if not maxChains or maxChains <= 0 then
+            maxChains = 6
+        end
+        payload.chainCount = math.max(currentChain, maxChains)
+        payload.stamina = 1
+        payload.exhausted = false
+        if hrp then
+            payload.startPos = payload.startPos or hrp.Position
+            local match = InputCtl.Match
+            local myTeam = match and (match.myTeam or InputCtl.Team) or nil
+            local dir = nil
+            if match and typeof(match.origin) == "Vector3" and (myTeam == 1 or myTeam == 2) then
+                local side = myTeam == 1 and 1 or -1
+                local origin = match.origin
+                local depth = tonumber(match.depth) or 33.5
+                local halfWidth = (tonumber(match.width) or 37.5) * 0.5
+                local zSign = pickFillCornerSign(side, State.aimAssistCorner or "Random")
+                local target = Vector3.new(
+                    origin.X + side * math.max(depth - 1.5, 8),
+                    origin.Y,
+                    origin.Z + zSign * math.max(halfWidth - 1.2, 4)
+                )
+                dir = Vector3.new(target.X - hrp.Position.X, 0, target.Z - hrp.Position.Z)
+            end
+            if dir and dir.Magnitude > 0.05 then
+                payload.diveVec = dir.Unit
+            elseif payload.diveVec == nil then
+                local side = (myTeam == 1) and 1 or -1
+                payload.diveVec = Vector3.new(side, 0, 0)
+            end
+        end
     end
 end
 
@@ -340,6 +548,7 @@ local tryHitboxBridge = nil
 local reachFiring = false
 local perfectSetAutoActive = false
 local applyPerfectSetAim = nil
+local applyAimAssist = nil
 local staminaHookInstalled = false
 local function ensureStaminaHook()
     if staminaHookInstalled then
@@ -375,8 +584,10 @@ local function ensureStaminaHook()
                 addToken(token)
             end
         end
-        while #list > 6 do
-            table.remove(list)
+        if not State.traitNoSlotLimit then
+            while #list > 6 do
+                table.remove(list)
+            end
         end
         if type(extraCSV) == "string" then
             for token in string.gmatch(extraCSV, "[^,]+") do
@@ -397,11 +608,34 @@ local function ensureStaminaHook()
                 local attr = ...
                 local char = LocalPlayer.Character
                 if self == LocalPlayer or (char and self == char) then
-                    if State.infiniteSolarBurn and (attr == "SolarFlareBurn" or attr == "SolarFlareActive") then
+                    if (State.infiniteSolarBurn or State.abilityReadySpoof)
+                        and (attr == "SolarFlareBurn" or attr == "SolarFlareActive") then
                         if attr == "SolarFlareBurn" then
                             return 0
                         end
                         return true
+                    end
+                    if State.abilityReadySpoof then
+                        if attr == "StarlightCharge" then
+                            return 100
+                        end
+                        if attr == "HimoFreezeMeter" then
+                            return 1
+                        end
+                        if attr == "HimoWaveInRange" then
+                            return true
+                        end
+                        if attr == "ZeroSetStacks" then
+                            return spoofedZeroSetMaxStacks()
+                        end
+                        if attr == "MirageReadyAt" or attr == "TyphoonClutchReadyAt"
+                            or attr == "KingSwapCooldownUntil" or attr == "KingSwapUntil"
+                            or attr == "TimeStopCooldownUntil" then
+                            return 0
+                        end
+                        if attr == "MirageArmed" then
+                            return false
+                        end
                     end
                     if State.traitTierEditor and attr == "TraitTiers" then
                         return getTraitTiersCSV()
@@ -436,17 +670,23 @@ local function ensureStaminaHook()
             end
             if aimRemote and self == aimRemote and (method == "FireServer" or method == "fireServer") then
                 local aimArgs = table.pack(...)
-                if perfectSetAutoActive and applyPerfectSetAim ~= nil and aimArgs[1] == "setAim" then
+                local aimAction = aimArgs[1]
+                local aimHandled = false
+                if perfectSetAutoActive and applyPerfectSetAim ~= nil and aimAction == "setAim" then
                     local aimOk, aimTarget, aimPayload = pcall(applyPerfectSetAim, "setAim", aimArgs[2], aimArgs[3])
                     if aimOk and typeof(aimTarget) == "Vector3" then
                         aimArgs[2] = aimTarget
                         if type(aimPayload) == "table" then
                             aimArgs[3] = aimPayload
+                            aimArgs.n = math.max(tonumber(aimArgs.n) or 0, 3)
                         end
-                        return oldNamecall(self, table.unpack(aimArgs, 1, aimArgs.n))
+                        aimHandled = true
                     end
                 end
-                return oldNamecall(self, ...)
+                if not aimHandled and State.aimAssist and applyAimAssist ~= nil then
+                    pcall(applyAimAssist, aimAction, aimArgs)
+                end
+                return oldNamecall(self, table.unpack(aimArgs, 1, aimArgs.n))
             end
             if inputRemote and self == inputRemote then
                 if method == "FireServer" or method == "fireServer" then
@@ -474,22 +714,36 @@ local function ensureStaminaHook()
                         payload.sweetSpot = 1
                         payload.idealSpot = true
                     end
+                    if type(action) == "string" then
+                        applyPayloadBoosts(action, args)
+                    end
+                    local aimHandled = false
                     if perfectSetAutoActive and applyPerfectSetAim ~= nil
                         and (action == "setStart" or action == "setAim" or action == "setEnd") then
-                        local aimOk, aimTarget, aimPayload = pcall(applyPerfectSetAim, action, args[2], payload)
+                        local aimOk, aimTarget, aimPayload = pcall(applyPerfectSetAim, action, args[2], args[3])
                         if aimOk and typeof(aimTarget) == "Vector3" then
                             args[2] = aimTarget
                             if type(aimPayload) == "table" then
-                                payload = aimPayload
                                 args[3] = aimPayload
+                                args.n = math.max(tonumber(args.n) or 0, 3)
                             end
+                            aimHandled = true
                         end
                     end
                     if not reachFiring and State.curveServe and applyCurveServe then
-                        pcall(applyCurveServe, action, args)
+                        local curveOk, curveHandled = pcall(applyCurveServe, action, args)
+                        if curveOk and curveHandled then
+                            aimHandled = true
+                        end
                     end
                     if not reachFiring and State.curveSpike and applyCurveSpike then
-                        pcall(applyCurveSpike, action, args)
+                        local curveOk, curveHandled = pcall(applyCurveSpike, action, args)
+                        if curveOk and curveHandled then
+                            aimHandled = true
+                        end
+                    end
+                    if not aimHandled and State.aimAssist and applyAimAssist ~= nil then
+                        pcall(applyAimAssist, action, args)
                     end
                     if not reachFiring and State.reach and tryReach and type(action) == "string" then
                         local reachOk, handled = pcall(tryReach, action, args, self)
@@ -713,6 +967,48 @@ ServingGroup:AddToggle("SpikeEvolvedSuperServe", {
     end,
 })
 ServingGroup:AddLabel("Swing de saque con power maximo y super en el payload.", true)
+
+local AimAssistGroup = Tabs.Serving:AddGroupbox({
+    Side = "Right",
+    Name = "Aim Assist",
+    Description = "Apuntado automatico de remates, saques y sets",
+    IconName = "crosshair",
+})
+
+AimAssistGroup:AddToggle("SpikeEvolvedAimAssist", {
+    Text = "Aim Assist",
+    Tooltip = "Reescribe el objetivo Vector3 (y look/highArc en sets) de remates (spike, spikeAim, curveAim, dumpAim), saques (bump/bumpAim sirviendo) y sets (setStart/setAim/setEnd) hacia el objetivo elegido. No pisa Curve Serve/Spike ni Perfect Set cuando ya actuan.",
+    Default = false,
+    Callback = function(value)
+        State.aimAssist = value == true
+        if State.aimAssist then
+            ensureStaminaHook()
+        end
+    end,
+})
+AimAssistGroup:AddDropdown("SpikeEvolvedAimAssistMode", {
+    Text = "Modo de objetivo",
+    Values = { "Esquina", "Centro", "Ping/Companero" },
+    Default = "Esquina",
+    Callback = function(value)
+        if type(value) == "table" then
+            value = value[1]
+        end
+        State.aimAssistMode = tostring(value or "Esquina")
+    end,
+})
+AimAssistGroup:AddDropdown("SpikeEvolvedAimAssistCorner", {
+    Text = "Esquina (remates/saques/dive)",
+    Values = { "Random", "Left", "Right" },
+    Default = "Random",
+    Callback = function(value)
+        if type(value) == "table" then
+            value = value[1]
+        end
+        State.aimAssistCorner = tostring(value or "Random")
+    end,
+})
+AimAssistGroup:AddLabel("Esquina/Centro: remates, saques y dive. Ping/Companero: solo sets (setStart/setAim/setEnd).", true)
 
 local BlatantGroup = Tabs.Blatant:AddGroupbox({
     Side = "Left",
@@ -946,6 +1242,59 @@ CombatGroup:AddToggle("SpikeEvolvedCombatHud", {
 local combatStatusLabel = CombatGroup:AddLabel("Combat: --", true, "SpikeEvolvedCombatStatus")
 CombatGroup:AddLabel("Bump/Set/SweetSpot automaticos + HUD de combate.", true)
 
+local PayloadGroup = Tabs.Misc:AddGroupbox({
+    Side = "Right",
+    Name = "Payload Boost",
+    Description = "Fuerza campos de gameplay en los remotos Input",
+    IconName = "zap",
+})
+
+PayloadGroup:AddToggle("SpikeEvolvedPayloadPowerSuper", {
+    Text = "Max Power + Super + Gauge",
+    Tooltip = "En cada spike (salvo dump) y en cada bump con campo power: fuerza power=1 y super=true. En spike ademas gaugeFill=1, gaugeSuper=true y quita noGauge.",
+    Default = false,
+    Callback = function(value)
+        State.payloadPowerSuper = value == true
+        if State.payloadPowerSuper then
+            ensureStaminaHook()
+        end
+    end,
+})
+PayloadGroup:AddToggle("SpikeEvolvedPayloadAerial", {
+    Text = "Aerial Trait Payload",
+    Tooltip = "En cada spike con power: thunderApex=true, beastCharge=1, beastRunFrac=1, feintSecond=true, usedSpikeControl=true, autoSwing=true, angelOvercharge=1, azureStackCharge=1, dragonOverlimit=true, airDashed=true, dashPos/dashVel, blinkPos/blinkVel y dumpSetHoldDur=1 en dump. En spikeStart fuerza airDashed + dashPos/dashVel.",
+    Default = false,
+    Callback = function(value)
+        State.payloadAerial = value == true
+        if State.payloadAerial then
+            ensureStaminaHook()
+        end
+    end,
+})
+PayloadGroup:AddToggle("SpikeEvolvedPayloadDive", {
+    Text = "Dive Vector + Himo Chain",
+    Tooltip = "En cada dive: himoChain=true, chainCount=max(actual, IceSlideMaxChains), stamina=1, exhausted=false, startPos y diveVec unitario hacia la esquina/centro rival.",
+    Default = false,
+    Callback = function(value)
+        State.payloadDive = value == true
+        if State.payloadDive then
+            ensureStaminaHook()
+        end
+    end,
+})
+PayloadGroup:AddToggle("SpikeEvolvedPayloadCharge", {
+    Text = "Set / Toss Charge Max",
+    Tooltip = "Fuerza charge=1 en el payload de setEnd y de toss (si el campo existe).",
+    Default = false,
+    Callback = function(value)
+        State.payloadCharge = value == true
+        if State.payloadCharge then
+            ensureStaminaHook()
+        end
+    end,
+})
+PayloadGroup:AddLabel("Solo modifica el payload cliente (Input). El servidor puede aceptarlo o revalidarlo.", true)
+
 local PlayerGroup = Tabs.Player:AddGroupbox({
     Side = "Left",
     Name = "Player",
@@ -1006,7 +1355,7 @@ local traitSpooferDropdown = TraitsGroup:AddDropdown("SpikeEvolvedTraitSpooferLi
         State.spoofedTraitsCSV = table.concat(list, ",")
     end,
 })
-TraitsGroup:AddLabel("Maximo 6 traits en el Trait Spoofer. Snipe Exploit anade snipe sin contar en ese limite.", true)
+TraitsGroup:AddLabel("Lista completa de Config.Traits (" .. tostring(#TRAIT_OPTIONS) .. "). Maximo 6 en el CSV salvo que 'Sin limite de 6 slots' este activo. Snipe Exploit anade snipe extra.", true)
 
 TraitsGroup:AddDivider()
 local maxTraitTierToggle = TraitsGroup:AddToggle("SpikeEvolvedMaxTraitTier", {
@@ -1079,6 +1428,43 @@ local traitTierLevelSlider = TraitsGroup:AddSlider("SpikeEvolvedTraitTierLevel",
     end,
 })
 TraitsGroup:AddLabel("Trait Tier Editor = TraitTiers sintetico con todos los traits al nivel elegido.", true)
+
+TraitsGroup:AddDivider()
+local traitNoSlotToggle = TraitsGroup:AddToggle("SpikeEvolvedTraitNoSlotLimit", {
+    Text = "Sin limite de 6 slots",
+    Tooltip = "Permite spoofear todos los traits seleccionados a la vez (>6). El calculo local de GetTraitList recorre todos los tokens del CSV. Solo cliente.",
+    Default = false,
+    Callback = function(value)
+        State.traitNoSlotLimit = value == true
+        if State.traitNoSlotLimit then
+            ensureStaminaHook()
+        end
+    end,
+})
+local ownerTraitBypassToggle = TraitsGroup:AddToggle("SpikeEvolvedOwnerTraitBypass", {
+    Text = "Owner Traits Bypass (local)",
+    Tooltip = "Hace que Config.CanUseOwnerTraits devuelva true en el cliente: los chequeos locales de habilidades ownerOnly (Stop Time, Super Spike, gods_descendance, etc.) pasan. Solo cliente.",
+    Default = false,
+    Callback = function(value)
+        State.ownerTraitBypass = value == true
+        if State.ownerTraitBypass then
+            ensureStaminaHook()
+        end
+        applyOwnerTraitBypass()
+    end,
+})
+local abilityReadySpoofToggle = TraitsGroup:AddToggle("SpikeEvolvedAbilityReadySpoof", {
+    Text = "Local Ability Ready (spoof)",
+    Tooltip = "Spoofea atributos locales de carga/cooldown: StarlightCharge=100, HimoFreezeMeter=1, HimoWaveInRange=true, ZeroSetStacks=max, MirageReadyAt/TyphoonClutchReadyAt/KingSwapCooldownUntil/KingSwapUntil/TimeStopCooldownUntil=0, MirageArmed=false y Solar Core lleno. Solo cliente.",
+    Default = false,
+    Callback = function(value)
+        State.abilityReadySpoof = value == true
+        if State.abilityReadySpoof then
+            ensureStaminaHook()
+        end
+    end,
+})
+TraitsGroup:AddLabel("Sin limite 6 = CSV con todos los traits; Owner Bypass = gate local ownerOnly; Ability Ready = atributos de carga/cooldown locales al maximo.", true)
 
 TraitsGroup:AddDivider()
 local traitPresetSlotDropdown = TraitsGroup:AddDropdown("SpikeEvolvedTraitPresetSlot", {
@@ -1204,6 +1590,9 @@ local function saveTraitPreset()
         maxTraitTier = State.maxTraitTier == true,
         traitTierEditor = State.traitTierEditor == true,
         traitTierLevel = math.clamp(math.floor(tonumber(State.traitTierLevel) or 5), 0, 5),
+        traitNoSlotLimit = State.traitNoSlotLimit == true,
+        ownerTraitBypass = State.ownerTraitBypass == true,
+        abilityReadySpoof = State.abilityReadySpoof == true,
     }
     local persisted = writeTraitPresetsFile()
     notifyHub(("Preset %s guardado (%d traits)%s"):format(
@@ -1241,11 +1630,24 @@ local function applyTraitPreset(preset)
     if traitTierLevelSlider and type(traitTierLevelSlider.SetValue) == "function" then
         pcall(traitTierLevelSlider.SetValue, traitTierLevelSlider, level)
     end
+    if traitNoSlotToggle and type(traitNoSlotToggle.SetValue) == "function" then
+        pcall(traitNoSlotToggle.SetValue, traitNoSlotToggle, preset.traitNoSlotLimit == true)
+    end
+    if ownerTraitBypassToggle and type(ownerTraitBypassToggle.SetValue) == "function" then
+        pcall(ownerTraitBypassToggle.SetValue, ownerTraitBypassToggle, preset.ownerTraitBypass == true)
+    end
+    if abilityReadySpoofToggle and type(abilityReadySpoofToggle.SetValue) == "function" then
+        pcall(abilityReadySpoofToggle.SetValue, abilityReadySpoofToggle, preset.abilityReadySpoof == true)
+    end
 
     -- El slider no dispara callback si el numero coincide: sincronizamos State a mano.
     State.traitTierLevel = level
     State.spoofedTraits = list
     State.spoofedTraitsCSV = table.concat(list, ",")
+    State.traitNoSlotLimit = preset.traitNoSlotLimit == true
+    State.ownerTraitBypass = preset.ownerTraitBypass == true
+    State.abilityReadySpoof = preset.abilityReadySpoof == true
+    applyOwnerTraitBypass()
     if State.traitTierEditor then
         applyTraitTierAttr()
     end
@@ -2819,6 +3221,74 @@ applyPerfectSetAim = function(action, target, payload)
     return aim, payload
 end
 
+--// Aim Assist: apunta automaticamente los remates, saques y sets hacia la
+-- esquina/centro de la cancha rival o hacia ping/companero en los sets.
+local function resolveAimAssistTarget(hrp, allowPingMate)
+    local match = InputCtl.Match
+    if not match or typeof(match.origin) ~= "Vector3" then
+        return nil
+    end
+    local myTeam = match.myTeam or InputCtl.Team
+    if myTeam ~= 1 and myTeam ~= 2 then
+        return nil
+    end
+    local mode = State.aimAssistMode or "Esquina"
+    if allowPingMate and mode == "Ping/Companero" then
+        local pingPos = pickPingTarget(match, myTeam, os.clock())
+        local matePos = pickAttackMateTarget(LocalPlayer.Character, hrp, match, myTeam)
+        local raw = pingPos or matePos or defaultPerfectSetTarget(hrp, match, myTeam)
+        return clampPerfectSetTarget(raw, hrp, match, myTeam)
+    end
+
+    local side = myTeam == 1 and 1 or -1
+    local origin = match.origin
+    local depth = tonumber(match.depth) or 33.5
+    local halfWidth = (tonumber(match.width) or 37.5) * 0.5
+    local targetDepth = math.max(depth - 1.3, 8)
+    if mode == "Centro" then
+        return Vector3.new(origin.X + side * targetDepth, origin.Y, origin.Z)
+    end
+    local targetHalf = math.max(halfWidth - 1.15, 4)
+    local zSign = pickFillCornerSign(side, State.aimAssistCorner or "Random")
+    return Vector3.new(origin.X + side * targetDepth, origin.Y, origin.Z + zSign * targetHalf)
+end
+
+applyAimAssist = function(action, args)
+    if not State.aimAssist then
+        return false
+    end
+    local isSetAction = action == "setStart" or action == "setAim" or action == "setEnd"
+    local isSpikeAction = action == "spike" or action == "spikeAim" or action == "curveAim" or action == "dumpAim"
+    local isServeSwing = (action == "bump" or action == "bumpAim") and InputCtl.Serving == true
+    if not (isSetAction or isSpikeAction or isServeSwing) then
+        return false
+    end
+    if InputCtl.Enabled == false then
+        return false
+    end
+    -- El saque (bump mientras Serving) se maneja como saque, no como remate.
+    if isSpikeAction and InputCtl.Serving == true then
+        return false
+    end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then
+        return false
+    end
+    local target = resolveAimAssistTarget(hrp, isSetAction)
+    if typeof(target) ~= "Vector3" then
+        return false
+    end
+    args[2] = target
+    local payload = args[3]
+    if isSetAction and type(payload) == "table" then
+        local look, highArc = buildPerfectSetLook(hrp, target, perfectSetPlacementIsQuick())
+        payload.look = look
+        payload.highArc = highArc
+    end
+    return true
+end
+
 local function updatePerfectSet(char, hum, hrp, now)
     if not State.perfectSet then
         if perfectSetCharging or perfectSetAutoActive then
@@ -3700,6 +4170,15 @@ if type(Library.OnUnload) == "function" then
         State.curveSpike = false
         State.traitSpoofer = false
         State.maxTraitTier = false
+        State.payloadPowerSuper = false
+        State.payloadAerial = false
+        State.payloadDive = false
+        State.payloadCharge = false
+        State.aimAssist = false
+        State.traitNoSlotLimit = false
+        State.ownerTraitBypass = false
+        State.abilityReadySpoof = false
+        applyOwnerTraitBypass()
         autoSpikePhase = "idle"
         if autoBumpPhase == "pressing" then
             releaseBumpHold()
