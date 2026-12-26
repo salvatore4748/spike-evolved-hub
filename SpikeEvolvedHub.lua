@@ -1,7 +1,7 @@
 --[[
     Spike evolved HUB
     Juego: HIMO Spike Evolved
-    UI: Obsidian
+    UI: Eze UI (eze_ui.lua)
     Tabs: Defense (Auto Dive estilo Eze Hub, Landing Marker, Auto Block) / Serving (Curve Serve, Auto Serve, Super Serve, Aim Assist) / Blatant (Hitbox Expander, Hitbox Visualizer, Ball Tracer, Infinite Jump, No Cooldowns) / Misc (Infinite Stamina, Reach, Infinite Solar Burn, Combat HUD + Combat: Auto Spike Timing, Auto Bump, Perfect Set (Alta/Rapida, ping o companero), Force Sweet Spot, Curve Spike, Payload Boost, Automation: Auto Ability Trigger, Auto Double Jump, Auto Air Dash, Auto Set Ping) / Player (Jump Height, Walk Speed, Traits: Trait Spoofer todos los traits + Presets + Max Trait Tier + Trait Tier Editor + Snipe Exploit + Snipe Force Super + Sin limite 6 + Owner Bypass local + Ability Ready Spoof)
 --]]
 
@@ -12,15 +12,33 @@ local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local LocalPlayer = Players.LocalPlayer
 
---// Obsidian UI
-local REPO = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+--// Eze UI
+local GENV = (type(getgenv) == "function" and getgenv()) or _G
+if type(GENV.SpikeEvolvedHubUnload) == "function" then
+    pcall(GENV.SpikeEvolvedHubUnload)
+end
+
+local EZE_UI_URL = "https://raw.githubusercontent.com/mechupacristopher-creator/lua/main/lib/eze_ui.lua"
 local loadOk, Library = pcall(function()
-    return loadstring(game:HttpGet(REPO .. "Library.lua"))()
+    return loadstring(game:HttpGet(EZE_UI_URL))()
 end)
 
 if not loadOk or type(Library) ~= "table" then
-    warn("[Spike evolved HUB] No se pudo cargar Obsidian UI: " .. tostring(Library))
+    warn("[Spike evolved HUB] No se pudo cargar Eze UI: " .. tostring(Library))
     return
+end
+
+local function notifyHub(text)
+    if type(Library.create_notification) ~= "function" then
+        return
+    end
+    pcall(function()
+        Library:create_notification({
+            name = text,
+            title = "Spike evolved HUB",
+            duration = 4,
+        })
+    end)
 end
 
 --// Modulos del juego
@@ -49,15 +67,7 @@ local BallView = requireModule(VBClient, "BallView", 10)
 
 if not InputCtl or type(InputCtl.Dive) ~= "function" or type(InputCtl.BallInfo) ~= "function" then
     warn("[Spike evolved HUB] No se pudo cargar InputCtl. Ejecuta el script dentro de una partida.")
-    if type(Library.Notify) == "function" then
-        pcall(function()
-            Library:Notify({
-                Title = "Spike evolved HUB",
-                Description = "No se pudo cargar InputCtl del juego. Entra a una partida y vuelve a ejecutar el script.",
-                Time = 6,
-            })
-        end)
-    end
+    notifyHub("No se pudo cargar InputCtl del juego. Entra a una partida y vuelve a ejecutar el script.")
     return
 end
 
@@ -874,92 +884,61 @@ end
 setJumpHeightPercent(100)
 installJumpHook()
 
---// Obsidian UI
-Library.ForceCheckbox = false
-Library.ShowToggleFrameInKeybinds = true
-
-local Window = Library:CreateWindow({
-    Title = "Spike evolved HUB",
-    Footer = "HIMO Spike Evolved",
-    NotifySide = "Right",
-    ShowCustomCursor = true,
-    Center = false,
-    AutoShow = true,
-    Resizable = false,
+--// Eze UI
+local Window = Library:window({
+    name = "Spike evolved HUB",
+    watermark = "HIMO Spike Evolved",
+    badge = "SE",
 })
-
---// Boton flotante para abrir/cerrar el HUB (util en movil/Delta)
-local HubOpenButton = Library:AddDraggableButton("Spike evolved HUB", function()
-    Library:Toggle()
-end)
-if HubOpenButton and HubOpenButton.Button then
-    HubOpenButton.Button.Name = "SpikeEvolvedHubOpenButton"
-    HubOpenButton.Button.Position = UDim2.fromOffset(6, 64)
-end
 
 local Tabs = {
-    Defense = Window:AddTab("Defense", "shield"),
-    Serving = Window:AddTab("Serving", "target"),
-    Blatant = Window:AddTab("Blatant", "skull"),
-    Misc = Window:AddTab("Misc", "settings"),
-    Player = Window:AddTab("Player", "user"),
+    Defense = Window:Tab({ name = "Defense", icon = "lucide:shield", wide = true }),
+    Serving = Window:Tab({ name = "Serving", icon = "lucide:target" }),
+    Blatant = Window:Tab({ name = "Blatant", icon = "lucide:skull", wide = true }),
+    Misc = Window:Tab({ name = "Misc", icon = "lucide:settings" }),
+    Player = Window:Tab({ name = "Player", icon = "lucide:user" }),
 }
 
-local DefenseGroup = Tabs.Defense:AddGroupbox({
-    Side = "Left",
-    Name = "Defense",
-    Description = "Asistencia automatica de defensa",
-    IconName = "shield",
+local DefenseGroup = Tabs.Defense:Section({
+    side = "left",
+    name = "Defense",
+    icon = "lucide:shield",
 })
 
-DefenseGroup:AddToggle("SpikeEvolvedAutoDive", {
-    Text = "Auto Dive",
-    Tooltip = "Usa la logica del Auto Dive del Eze Hub: detecta cualquier balon rival que entra a tu campo, corre al punto de contacto y lanza Dive a 0.42s del impacto.",
-    Default = false,
+DefenseGroup:Toggle({
+    name = "Auto Dive",
+    default = false,
     Callback = function(value)
         State.autoDive = value == true
     end,
 })
 
-local autoDiveStatusLabel = DefenseGroup:AddLabel(
-    "Estado: Auto Dive desactivado",
-    true,
-    "SpikeEvolvedAutoDiveStatus"
-)
-
-DefenseGroup:AddDivider()
-DefenseGroup:AddToggle("SpikeEvolvedLandingMarker", {
-    Text = "Landing Marker",
-    Tooltip = "Muestra un anillo en el suelo donde caera el balon y el tiempo restante hasta el impacto.",
-    Default = false,
+local autoDiveStatusLabel = DefenseGroup:Label({ name = "Estado: Auto Dive desactivado" })
+DefenseGroup:Toggle({
+    name = "Landing Marker",
+    default = false,
     Callback = function(value)
         State.landingMarker = value == true
     end,
 })
-DefenseGroup:AddLabel("Marca el punto de caida y la cuenta atras.", true)
-
-DefenseGroup:AddDivider()
-DefenseGroup:AddToggle("SpikeEvolvedAutoBlock", {
-    Text = "Auto Block",
-    Tooltip = "Cuando el rival juega el balon cerca de la red (modo block), ejecuta Block automaticamente en cuanto estas en el suelo y con el balon en rango.",
-    Default = false,
+DefenseGroup:Label({ name = "Marca el punto de caida y la cuenta atras." })
+DefenseGroup:Toggle({
+    name = "Auto Block",
+    default = false,
     Callback = function(value)
         State.autoBlock = value == true
     end,
 })
-DefenseGroup:AddLabel("Bloqueo automatico en la red cuando el balon es del rival.", true)
-
-local ServingGroup = Tabs.Serving:AddGroupbox({
-    Side = "Left",
-    Name = "Serving",
-    Description = "Saques: curve serve, auto serve y super serve",
-    IconName = "target",
+DefenseGroup:Label({ name = "Bloqueo automatico en la red cuando el balon es del rival." })
+local ServingGroup = Tabs.Serving:Section({
+    side = "left",
+    name = "Serving",
+    icon = "lucide:target",
 })
 
-ServingGroup:AddToggle("SpikeEvolvedCurveServe", {
-    Text = "Curve Serve",
-    Tooltip = "Requiere el trait Curve. Hace el saque automaticamente hacia la esquina elegida con curvatura fuerte.",
-    Default = false,
+ServingGroup:Toggle({
+    name = "Curve Serve",
+    default = false,
     Callback = function(value)
         State.curveServe = value == true
         if State.curveServe then
@@ -967,10 +946,10 @@ ServingGroup:AddToggle("SpikeEvolvedCurveServe", {
         end
     end,
 })
-ServingGroup:AddDropdown("SpikeEvolvedCurveServeCorner", {
-    Text = "Curve Serve Corner",
-    Values = { "Random", "Left", "Right" },
-    Default = "Random",
+ServingGroup:Dropdown({
+    name = "Curve Serve Corner",
+    items = { "Random", "Left", "Right" },
+    default = "Random",
     Callback = function(value)
         if type(value) == "table" then
             value = value[1]
@@ -978,23 +957,18 @@ ServingGroup:AddDropdown("SpikeEvolvedCurveServeCorner", {
         State.curveServeCorner = value or "Random"
     end,
 })
-ServingGroup:AddLabel("Requiere el trait Curve. Saque automatico a la esquina con bola muy curvada.", true)
-
-ServingGroup:AddDivider()
-ServingGroup:AddToggle("SpikeEvolvedAutoServe", {
-    Text = "Auto Serve",
-    Tooltip = "Hace el saque completo automaticamente: toss con PrimaryDown/PrimaryUp y swing cuando el balon entra en la ventana de golpeo. No requiere trait Curve.",
-    Default = false,
+ServingGroup:Label({ name = "Requiere el trait Curve. Saque automatico a la esquina con bola muy curvada." })
+ServingGroup:Toggle({
+    name = "Auto Serve",
+    default = false,
     Callback = function(value)
         State.autoServe = value == true
     end,
 })
-ServingGroup:AddLabel("Toss + swing automaticos. Con Curve Serve activo ademas aplica la curva.", true)
-
-ServingGroup:AddToggle("SpikeEvolvedSuperServe", {
-    Text = "Super Serve",
-    Tooltip = "Fuerza power = 1 y super = true en el payload del swing de saque enviado al servidor.",
-    Default = false,
+ServingGroup:Label({ name = "Toss + swing automaticos. Con Curve Serve activo ademas aplica la curva." })
+ServingGroup:Toggle({
+    name = "Super Serve",
+    default = false,
     Callback = function(value)
         State.superServe = value == true
         if State.superServe then
@@ -1002,19 +976,16 @@ ServingGroup:AddToggle("SpikeEvolvedSuperServe", {
         end
     end,
 })
-ServingGroup:AddLabel("Swing de saque con power maximo y super en el payload.", true)
-
-local AimAssistGroup = Tabs.Serving:AddGroupbox({
-    Side = "Right",
-    Name = "Aim Assist",
-    Description = "Apuntado automatico de remates, saques y sets",
-    IconName = "crosshair",
+ServingGroup:Label({ name = "Swing de saque con power maximo y super en el payload." })
+local AimAssistGroup = Tabs.Serving:Section({
+    side = "right",
+    name = "Aim Assist",
+    icon = "lucide:crosshair",
 })
 
-AimAssistGroup:AddToggle("SpikeEvolvedAimAssist", {
-    Text = "Aim Assist",
-    Tooltip = "Reescribe el objetivo Vector3 (y look/highArc en sets) de remates (spike, spikeAim, curveAim, dumpAim), saques (bump/bumpAim sirviendo) y sets (setStart/setAim/setEnd) hacia el objetivo elegido. No pisa Curve Serve/Spike ni Perfect Set cuando ya actuan.",
-    Default = false,
+AimAssistGroup:Toggle({
+    name = "Aim Assist",
+    default = false,
     Callback = function(value)
         State.aimAssist = value == true
         if State.aimAssist then
@@ -1022,10 +993,10 @@ AimAssistGroup:AddToggle("SpikeEvolvedAimAssist", {
         end
     end,
 })
-AimAssistGroup:AddDropdown("SpikeEvolvedAimAssistMode", {
-    Text = "Modo de objetivo",
-    Values = { "Esquina", "Centro", "Ping/Companero" },
-    Default = "Esquina",
+AimAssistGroup:Dropdown({
+    name = "Modo de objetivo",
+    items = { "Esquina", "Centro", "Ping/Companero" },
+    default = "Esquina",
     Callback = function(value)
         if type(value) == "table" then
             value = value[1]
@@ -1033,10 +1004,10 @@ AimAssistGroup:AddDropdown("SpikeEvolvedAimAssistMode", {
         State.aimAssistMode = tostring(value or "Esquina")
     end,
 })
-AimAssistGroup:AddDropdown("SpikeEvolvedAimAssistCorner", {
-    Text = "Esquina (remates/saques/dive)",
-    Values = { "Random", "Left", "Right" },
-    Default = "Random",
+AimAssistGroup:Dropdown({
+    name = "Esquina (remates/saques/dive)",
+    items = { "Random", "Left", "Right" },
+    default = "Random",
     Callback = function(value)
         if type(value) == "table" then
             value = value[1]
@@ -1044,19 +1015,16 @@ AimAssistGroup:AddDropdown("SpikeEvolvedAimAssistCorner", {
         State.aimAssistCorner = tostring(value or "Random")
     end,
 })
-AimAssistGroup:AddLabel("Esquina/Centro: remates, saques y dive. Ping/Companero: solo sets (setStart/setAim/setEnd).", true)
-
-local BlatantGroup = Tabs.Blatant:AddGroupbox({
-    Side = "Left",
-    Name = "Blatant",
-    Description = "Funciones agresivas de alcance",
-    IconName = "skull",
+AimAssistGroup:Label({ name = "Esquina/Centro: remates, saques y dive. Ping/Companero: solo sets (setStart/setAim/setEnd)." })
+local BlatantGroup = Tabs.Blatant:Section({
+    side = "left",
+    name = "Blatant",
+    icon = "lucide:skull",
 })
 
-BlatantGroup:AddToggle("SpikeEvolvedHitboxExpander", {
-    Text = "Hitbox Expander",
-    Tooltip = "Agranda tu hitbox de golpeo (spike, bump/serve, set, dive y block). Si el balon esta fuera del alcance normal pero dentro del expandido, te acerca un instante al golpear para que el servidor acepte el contacto.",
-    Default = false,
+BlatantGroup:Toggle({
+    name = "Hitbox Expander",
+    default = false,
     Callback = function(value)
         State.hitboxExpander = value == true
         if State.hitboxExpander then
@@ -1066,14 +1034,12 @@ BlatantGroup:AddToggle("SpikeEvolvedHitboxExpander", {
     end,
 })
 
-BlatantGroup:AddSlider("SpikeEvolvedHitboxScale", {
-    Text = "Hitbox Scale",
-    Tooltip = "Multiplicador del hitbox de golpeo. 100% = normal, 300% = el triple de alcance.",
-    Min = 100,
-    Max = 300,
-    Default = 150,
-    Rounding = 0,
-    Suffix = "%",
+BlatantGroup:Slider({
+    name = "Hitbox Scale (%)",
+    min = 100,
+    max = 300,
+    default = 150,
+    decimals = 0,
     Callback = function(value)
         State.hitboxScale = math.clamp(tonumber(value) or 150, 100, 300)
         if State.hitboxExpander then
@@ -1081,55 +1047,46 @@ BlatantGroup:AddSlider("SpikeEvolvedHitboxScale", {
         end
     end,
 })
-BlatantGroup:AddLabel("Escala el reach local (Config.Hit) y hace un snap temporal al balon cuando el golpe esta fuera del reach normal pero dentro del expandido.", true)
-
-BlatantGroup:AddDivider()
-BlatantGroup:AddToggle("SpikeEvolvedHitboxVisualizer", {
-    Text = "Hitbox Visualizer",
-    Tooltip = "Dibuja un anillo neon alrededor de tu personaje con el radio del hitbox de golpeo actual (incluye Hitbox Expander).",
-    Default = false,
+BlatantGroup:Label({ name = "Escala el reach local (Config.Hit) y hace un snap temporal al balon cuando el golpe esta fuera del reach normal pero dentro del expandido." })
+BlatantGroup:Toggle({
+    name = "Hitbox Visualizer",
+    default = false,
     Callback = function(value)
         State.hitboxVisualizer = value == true
     end,
 })
-BlatantGroup:AddToggle("SpikeEvolvedBallTracer", {
-    Text = "Ball Tracer",
-    Tooltip = "Dibuja una linea desde tu personaje hasta el balon y una etiqueta con distancia y equipo dueno del balon.",
-    Default = false,
+BlatantGroup:Toggle({
+    name = "Ball Tracer",
+    default = false,
     Callback = function(value)
         State.ballTracer = value == true
     end,
 })
-BlatantGroup:AddToggle("SpikeEvolvedInfiniteJump", {
-    Text = "Infinite Jump",
-    Tooltip = "Salta automaticamente en cuanto toca el suelo (JumpDown/JumpUp). Con No Cooldowns salta de forma casi continua.",
-    Default = false,
+BlatantGroup:Toggle({
+    name = "Infinite Jump",
+    default = false,
     Callback = function(value)
         State.infiniteJump = value == true
     end,
 })
-BlatantGroup:AddToggle("SpikeEvolvedNoCooldowns", {
-    Text = "No Cooldowns",
-    Tooltip = "Pone a cero los cooldowns locales de bump, set, spike, feint, block, dive y salto y limpia sus timers cada frame.",
-    Default = false,
+BlatantGroup:Toggle({
+    name = "No Cooldowns",
+    default = false,
     Callback = function(value)
         State.noCooldowns = value == true
         applyNoCooldowns()
     end,
 })
-BlatantGroup:AddLabel("Visualizadores de hitbox/balon y salto/cooldowns automaticos.", true)
-
-local MiscGroup = Tabs.Misc:AddGroupbox({
-    Side = "Left",
-    Name = "Misc",
-    Description = "Utilidades generales",
-    IconName = "wrench",
+BlatantGroup:Label({ name = "Visualizadores de hitbox/balon y salto/cooldowns automaticos." })
+local MiscGroup = Tabs.Misc:Section({
+    side = "left",
+    name = "Misc",
+    icon = "lucide:wrench",
 })
 
-MiscGroup:AddToggle("SpikeEvolvedInfiniteStamina", {
-    Text = "Infinite Stamina",
-    Tooltip = "Mantiene la stamina al 100% y envia stamina=1 en los remotos de dive/bump.",
-    Default = false,
+MiscGroup:Toggle({
+    name = "Infinite Stamina",
+    default = false,
     Callback = function(value)
         State.infiniteStamina = value == true
         if State.infiniteStamina then
@@ -1138,17 +1095,10 @@ MiscGroup:AddToggle("SpikeEvolvedInfiniteStamina", {
     end,
 })
 
-local staminaStatusLabel = MiscGroup:AddLabel(
-    "Stamina: --",
-    true,
-    "SpikeEvolvedStaminaStatus"
-)
-
-MiscGroup:AddDivider()
-MiscGroup:AddToggle("SpikeEvolvedReach", {
-    Text = "Reach",
-    Tooltip = "Si golpeas lejos de la pelota, te teletransporta a ella para conectar el golpe y te devuelve a tu posicion.",
-    Default = false,
+local staminaStatusLabel = MiscGroup:Label({ name = "Stamina: --" })
+MiscGroup:Toggle({
+    name = "Reach",
+    default = false,
     Callback = function(value)
         State.reach = value == true
         if State.reach then
@@ -1156,13 +1106,10 @@ MiscGroup:AddToggle("SpikeEvolvedReach", {
         end
     end,
 })
-MiscGroup:AddLabel("Teletransporte temporal al balon al golpear.", true)
-
-MiscGroup:AddDivider()
-MiscGroup:AddToggle("SpikeEvolvedInfiniteSolarBurn", {
-    Text = "Infinite Solar Burn",
-    Tooltip = "Mantiene la barra de Solar Core al 100% y el estado activo en el cliente. Requiere el trait Solar Core.",
-    Default = false,
+MiscGroup:Label({ name = "Teletransporte temporal al balon al golpear." })
+MiscGroup:Toggle({
+    name = "Infinite Solar Burn",
+    default = false,
     Callback = function(value)
         State.infiniteSolarBurn = value == true
         if State.infiniteSolarBurn then
@@ -1170,22 +1117,17 @@ MiscGroup:AddToggle("SpikeEvolvedInfiniteSolarBurn", {
         end
     end,
 })
-MiscGroup:AddLabel("Barra de Solar Core siempre llena y activa en el cliente.", true)
-
-MiscGroup:AddDivider()
-MiscGroup:AddLabel("El cooldown de Dive (0.48s) se respeta aunque Infinite Stamina este activo.", true)
-
-local CombatGroup = Tabs.Misc:AddGroupbox({
-    Side = "Right",
-    Name = "Combat",
-    Description = "Asistencia de golpeo y curva",
-    IconName = "target",
+MiscGroup:Label({ name = "Barra de Solar Core siempre llena y activa en el cliente." })
+MiscGroup:Label({ name = "El cooldown de Dive (0.48s) se respeta aunque Infinite Stamina este activo." })
+local CombatGroup = Tabs.Misc:Section({
+    side = "right",
+    name = "Combat",
+    icon = "lucide:target",
 })
 
-CombatGroup:AddToggle("SpikeEvolvedAutoSpike", {
-    Text = "Auto Spike Timing",
-    Tooltip = "Predice la trayectoria del balon y pulsa el boton de spike en el punto ideal usando GetSpikeReachBounds y BallInfo.",
-    Default = false,
+CombatGroup:Toggle({
+    name = "Auto Spike Timing",
+    default = false,
     Callback = function(value)
         State.autoSpike = value == true
         if State.autoSpike then
@@ -1193,13 +1135,10 @@ CombatGroup:AddToggle("SpikeEvolvedAutoSpike", {
         end
     end,
 })
-CombatGroup:AddLabel("Golpea automaticamente cuando el balon entra en tu ventana de spike.", true)
-
-CombatGroup:AddDivider()
-CombatGroup:AddToggle("SpikeEvolvedCurveSpike", {
-    Text = "Curve Spike",
-    Tooltip = "Requiere el trait Curve (real o spoofeado). Redirige tus spikes a la esquina elegida con curveFrom fuerte.",
-    Default = false,
+CombatGroup:Label({ name = "Golpea automaticamente cuando el balon entra en tu ventana de spike." })
+CombatGroup:Toggle({
+    name = "Curve Spike",
+    default = false,
     Callback = function(value)
         State.curveSpike = value == true
         if State.curveSpike then
@@ -1207,10 +1146,10 @@ CombatGroup:AddToggle("SpikeEvolvedCurveSpike", {
         end
     end,
 })
-CombatGroup:AddDropdown("SpikeEvolvedCurveSpikeCorner", {
-    Text = "Curve Spike Corner",
-    Values = { "Random", "Left", "Right" },
-    Default = "Random",
+CombatGroup:Dropdown({
+    name = "Curve Spike Corner",
+    items = { "Random", "Left", "Right" },
+    default = "Random",
     Callback = function(value)
         if type(value) == "table" then
             value = value[1]
@@ -1218,13 +1157,10 @@ CombatGroup:AddDropdown("SpikeEvolvedCurveSpikeCorner", {
         State.curveSpikeCorner = value or "Random"
     end,
 })
-CombatGroup:AddLabel("Spikes curvados hacia la esquina. Requiere trait Curve.", true)
-
-CombatGroup:AddDivider()
-CombatGroup:AddToggle("SpikeEvolvedAutoBump", {
-    Text = "Auto Bump",
-    Tooltip = "Recibe/pasa automaticamente: mantiene bump (PrimaryDown) cuando el balon entra en tu reach de recepcion y lo suelta con PrimaryUp.",
-    Default = false,
+CombatGroup:Label({ name = "Spikes curvados hacia la esquina. Requiere trait Curve." })
+CombatGroup:Toggle({
+    name = "Auto Bump",
+    default = false,
     Callback = function(value)
         State.autoBump = value == true
         if State.autoBump then
@@ -1232,10 +1168,9 @@ CombatGroup:AddToggle("SpikeEvolvedAutoBump", {
         end
     end,
 })
-CombatGroup:AddToggle("SpikeEvolvedPerfectSet", {
-    Text = "Perfect Set",
-    Tooltip = "Cuando llega un pase de tu equipo, carga y suelta el set en la ventana perfecta. Coloca siempre hacia el ping marker (Ping Set) si hay, o hacia el companero que recibe/ataca; si no hay nadie, al frente de la red.",
-    Default = false,
+CombatGroup:Toggle({
+    name = "Perfect Set",
+    default = false,
     Callback = function(value)
         State.perfectSet = value == true
         if State.perfectSet then
@@ -1243,10 +1178,10 @@ CombatGroup:AddToggle("SpikeEvolvedPerfectSet", {
         end
     end,
 })
-CombatGroup:AddDropdown("SpikeEvolvedPerfectSetPlacement", {
-    Text = "Perfect Set Colocacion",
-    Values = { "Alta", "Rapida" },
-    Default = "Alta",
+CombatGroup:Dropdown({
+    name = "Perfect Set Colocacion",
+    items = { "Alta", "Rapida" },
+    default = "Alta",
     Callback = function(value)
         if type(value) == "table" then
             value = value[1]
@@ -1254,12 +1189,10 @@ CombatGroup:AddDropdown("SpikeEvolvedPerfectSetPlacement", {
         State.perfectSetPlacement = tostring(value or "Alta") == "Rapida" and "Rapida" or "Alta"
     end,
 })
-CombatGroup:AddLabel("Alta = set alto (tap). Rapida = set rapido (mantener hasta morado, 0.5). Objetivo: VBSetPing -> companero atacante -> frente de la red.", true)
-CombatGroup:AddDivider()
-CombatGroup:AddToggle("SpikeEvolvedForceSweetSpot", {
-    Text = "Force Sweet Spot",
-    Tooltip = "Fuerza sweetSpot = 1 e idealSpot = true en cada remate (payload spike) enviado al servidor.",
-    Default = false,
+CombatGroup:Label({ name = "Alta = set alto (tap). Rapida = set rapido (mantener hasta morado, 0.5). Objetivo: VBSetPing -> companero atacante -> frente de la red." })
+CombatGroup:Toggle({
+    name = "Force Sweet Spot",
+    default = false,
     Callback = function(value)
         State.forceSweetSpot = value == true
         if State.forceSweetSpot then
@@ -1267,28 +1200,24 @@ CombatGroup:AddToggle("SpikeEvolvedForceSweetSpot", {
         end
     end,
 })
-CombatGroup:AddToggle("SpikeEvolvedCombatHud", {
-    Text = "Combat HUD",
-    Tooltip = "Muestra un HUD en pantalla con modo, balon, distancia, stamina, cooldowns y estado de las automatizaciones.",
-    Default = false,
+CombatGroup:Toggle({
+    name = "Combat HUD",
+    default = false,
     Callback = function(value)
         State.combatHud = value == true
     end,
 })
-local combatStatusLabel = CombatGroup:AddLabel("Combat: --", true, "SpikeEvolvedCombatStatus")
-CombatGroup:AddLabel("Bump/Set/SweetSpot automaticos + HUD de combate.", true)
-
-local PayloadGroup = Tabs.Misc:AddGroupbox({
-    Side = "Right",
-    Name = "Payload Boost",
-    Description = "Fuerza campos de gameplay en los remotos Input",
-    IconName = "zap",
+local combatStatusLabel = CombatGroup:Label({ name = "Combat: --" })
+CombatGroup:Label({ name = "Bump/Set/SweetSpot automaticos + HUD de combate." })
+local PayloadGroup = Tabs.Misc:Section({
+    side = "right",
+    name = "Payload Boost",
+    icon = "lucide:zap",
 })
 
-PayloadGroup:AddToggle("SpikeEvolvedPayloadPowerSuper", {
-    Text = "Max Power + Super + Gauge",
-    Tooltip = "En cada spike (salvo dump) y en cada bump con campo power: fuerza power=1 y super=true. En spike ademas gaugeFill=1, gaugeSuper=true y quita noGauge.",
-    Default = false,
+PayloadGroup:Toggle({
+    name = "Max Power + Super + Gauge",
+    default = false,
     Callback = function(value)
         State.payloadPowerSuper = value == true
         if State.payloadPowerSuper then
@@ -1296,10 +1225,9 @@ PayloadGroup:AddToggle("SpikeEvolvedPayloadPowerSuper", {
         end
     end,
 })
-PayloadGroup:AddToggle("SpikeEvolvedPayloadAerial", {
-    Text = "Aerial Trait Payload",
-    Tooltip = "En cada spike con power: thunderApex=true, beastCharge=1, beastRunFrac=1, feintSecond=true, usedSpikeControl=true, autoSwing=true, angelOvercharge=1, azureStackCharge=1, dragonOverlimit=true, airDashed=true, dashPos/dashVel, blinkPos/blinkVel y dumpSetHoldDur=1 en dump. En spikeStart fuerza airDashed + dashPos/dashVel.",
-    Default = false,
+PayloadGroup:Toggle({
+    name = "Aerial Trait Payload",
+    default = false,
     Callback = function(value)
         State.payloadAerial = value == true
         if State.payloadAerial then
@@ -1307,10 +1235,9 @@ PayloadGroup:AddToggle("SpikeEvolvedPayloadAerial", {
         end
     end,
 })
-PayloadGroup:AddToggle("SpikeEvolvedPayloadDive", {
-    Text = "Dive Vector + Himo Chain",
-    Tooltip = "En cada dive: himoChain=true, chainCount=max(actual, IceSlideMaxChains), stamina=1, exhausted=false, startPos y diveVec unitario hacia la esquina/centro rival.",
-    Default = false,
+PayloadGroup:Toggle({
+    name = "Dive Vector + Himo Chain",
+    default = false,
     Callback = function(value)
         State.payloadDive = value == true
         if State.payloadDive then
@@ -1318,10 +1245,9 @@ PayloadGroup:AddToggle("SpikeEvolvedPayloadDive", {
         end
     end,
 })
-PayloadGroup:AddToggle("SpikeEvolvedPayloadCharge", {
-    Text = "Set / Toss Charge Max",
-    Tooltip = "Fuerza charge=1 en el payload de setEnd y de toss (si el campo existe).",
-    Default = false,
+PayloadGroup:Toggle({
+    name = "Set / Toss Charge Max",
+    default = false,
     Callback = function(value)
         State.payloadCharge = value == true
         if State.payloadCharge then
@@ -1329,19 +1255,16 @@ PayloadGroup:AddToggle("SpikeEvolvedPayloadCharge", {
         end
     end,
 })
-PayloadGroup:AddLabel("Solo modifica el payload cliente (Input). El servidor puede aceptarlo o revalidarlo.", true)
-
-local AutomationGroup = Tabs.Misc:AddGroupbox({
-    Side = "Left",
-    Name = "Automation",
-    Description = "Auto habilidades, movimiento y ping",
-    IconName = "zap",
+PayloadGroup:Label({ name = "Solo modifica el payload cliente (Input). El servidor puede aceptarlo o revalidarlo." })
+local AutomationGroup = Tabs.Misc:Section({
+    side = "left",
+    name = "Automation",
+    icon = "lucide:zap",
 })
 
-AutomationGroup:AddToggle("SpikeEvolvedAutoAbility", {
-    Text = "Auto Ability Trigger",
-    Tooltip = "Cada ~0.15s pide a InputCtl._getTriggerAbilityOrder() la lista de habilidades y dispara la lista con menor ultima ejecucion via _fireTriggerAbilityById (Stop Time, Himo Freeze, Starlight, Zero Set, Mirage, Typhoon Clutch), con 1.25s minimo por habilidad. Combina con Trait Spoofer, Owner Bypass y Ability Ready Spoof. Solo cliente.",
-    Default = false,
+AutomationGroup:Toggle({
+    name = "Auto Ability Trigger",
+    default = false,
     Callback = function(value)
         State.autoAbility = value == true
         if State.autoAbility then
@@ -1349,10 +1272,9 @@ AutomationGroup:AddToggle("SpikeEvolvedAutoAbility", {
         end
     end,
 })
-AutomationGroup:AddToggle("SpikeEvolvedAutoDoubleJump", {
-    Text = "Auto Double Jump",
-    Tooltip = "En el aire llama InputCtl.DoubleJump() cada ~0.1s. Requiere el trait double_jump (real o spoofeado). El propio InputCtl limita a un doble salto por salto.",
-    Default = false,
+AutomationGroup:Toggle({
+    name = "Auto Double Jump",
+    default = false,
     Callback = function(value)
         State.autoDoubleJump = value == true
         if State.autoDoubleJump then
@@ -1360,10 +1282,9 @@ AutomationGroup:AddToggle("SpikeEvolvedAutoDoubleJump", {
         end
     end,
 })
-AutomationGroup:AddToggle("SpikeEvolvedAutoAirDash", {
-    Text = "Auto Air Dash",
-    Tooltip = "En el aire llama InputCtl.AirDash(true, true) cada ~0.1s (direccion hacia la trayectoria predicha del balon). Requiere el trait air_dash (real o spoofeado). Un air dash por salto.",
-    Default = false,
+AutomationGroup:Toggle({
+    name = "Auto Air Dash",
+    default = false,
     Callback = function(value)
         State.autoAirDash = value == true
         if State.autoAirDash then
@@ -1371,10 +1292,9 @@ AutomationGroup:AddToggle("SpikeEvolvedAutoAirDash", {
         end
     end,
 })
-AutomationGroup:AddToggle("SpikeEvolvedAutoSetPing", {
-    Text = "Auto Set Ping",
-    Tooltip = "Envia el remoto Input 'ping' cada 2.5s con un objetivo en tu propio lado de la cancha (cerca de la red; esquina o centro segun Aim Assist Mode y Corner, ignorando Ping/Companero). Solo cliente.",
-    Default = false,
+AutomationGroup:Toggle({
+    name = "Auto Set Ping",
+    default = false,
     Callback = function(value)
         State.autoSetPing = value == true
         if State.autoSetPing then
@@ -1383,54 +1303,44 @@ AutomationGroup:AddToggle("SpikeEvolvedAutoSetPing", {
         end
     end,
 })
-AutomationGroup:AddLabel("Requiere traits reales o spoofeados (double_jump, air_dash, etc.) y gates locales pasados. El servidor decide si acepta.", true)
-
-local PlayerGroup = Tabs.Player:AddGroupbox({
-    Side = "Left",
-    Name = "Player",
-    Description = "Ajustes del personaje",
-    IconName = "user",
+AutomationGroup:Label({ name = "Requiere traits reales o spoofeados (double_jump, air_dash, etc.) y gates locales pasados. El servidor decide si acepta." })
+local PlayerGroup = Tabs.Player:Section({
+    side = "left",
+    name = "Player",
+    icon = "lucide:user",
 })
 
-PlayerGroup:AddSlider("SpikeEvolvedJumpHeight", {
-    Text = "Jump Height",
-    Tooltip = "Altura de tus saltos. 100% = salto normal; 200% = salto al doble de altura.",
-    Min = 50,
-    Max = 300,
-    Default = 100,
-    Rounding = 0,
-    Suffix = "%",
+PlayerGroup:Slider({
+    name = "Jump Height (%)",
+    min = 50,
+    max = 300,
+    default = 100,
+    decimals = 0,
     Callback = function(value)
         setJumpHeightPercent(value)
     end,
 })
-PlayerGroup:AddLabel("100% = salto normal. 200% = salto al doble de altura.", true)
-
-PlayerGroup:AddSlider("SpikeEvolvedWalkSpeed", {
-    Text = "Walk Speed",
-    Tooltip = "Velocidad de movimiento. 100% = normal; 200% = doble. Escala las asignaciones de Humanoid.WalkSpeed hechas por el cliente. Solo cliente.",
-    Min = 50,
-    Max = 300,
-    Default = 100,
-    Rounding = 0,
-    Suffix = "%",
+PlayerGroup:Label({ name = "100% = salto normal. 200% = salto al doble de altura." })
+PlayerGroup:Slider({
+    name = "Walk Speed (%)",
+    min = 50,
+    max = 300,
+    default = 100,
+    decimals = 0,
     Callback = function(value)
         setWalkSpeedPercent(value)
     end,
 })
-PlayerGroup:AddLabel("100% = velocidad normal. Escala Humanoid.WalkSpeed en el cliente.", true)
-
-local TraitsGroup = Tabs.Player:AddGroupbox({
-    Side = "Right",
-    Name = "Traits",
-    Description = "Trait Spoofer, tier maximo, editor de tiers y presets",
-    IconName = "sparkles",
+PlayerGroup:Label({ name = "100% = velocidad normal. Escala Humanoid.WalkSpeed en el cliente." })
+local TraitsGroup = Tabs.Player:Section({
+    side = "right",
+    name = "Traits",
+    icon = "lucide:sparkles",
 })
 
-local traitSpooferToggle = TraitsGroup:AddToggle("SpikeEvolvedTraitSpoofer", {
-    Text = "Trait Spoofer",
-    Tooltip = "Hace que la logica local y la UI vean los traits seleccionados. No modifica tu inventario ni el servidor.",
-    Default = false,
+local traitSpooferToggle = TraitsGroup:Toggle({
+    name = "Trait Spoofer",
+    default = false,
     Callback = function(value)
         State.traitSpoofer = value == true
         if State.traitSpoofer then
@@ -1438,11 +1348,11 @@ local traitSpooferToggle = TraitsGroup:AddToggle("SpikeEvolvedTraitSpoofer", {
         end
     end,
 })
-local traitSpooferDropdown = TraitsGroup:AddDropdown("SpikeEvolvedTraitSpooferList", {
-    Text = "Spoofed Traits",
-    Values = TRAIT_OPTIONS,
-    Multi = true,
-    Default = {},
+local traitSpooferDropdown = TraitsGroup:Dropdown({
+    name = "Spoofed Traits",
+    items = TRAIT_OPTIONS,
+    multi = true,
+    default = {},
     Callback = function(value)
         local list = {}
         if type(value) == "table" then
@@ -1459,13 +1369,10 @@ local traitSpooferDropdown = TraitsGroup:AddDropdown("SpikeEvolvedTraitSpooferLi
         State.spoofedTraitsCSV = table.concat(list, ",")
     end,
 })
-TraitsGroup:AddLabel("Lista completa de Config.Traits (" .. tostring(#TRAIT_OPTIONS) .. "). Maximo 6 en el CSV salvo que 'Sin limite de 6 slots' este activo. Snipe Exploit anade snipe extra.", true)
-
-TraitsGroup:AddDivider()
-local maxTraitTierToggle = TraitsGroup:AddToggle("SpikeEvolvedMaxTraitTier", {
-    Text = "Max Trait Tier (5)",
-    Tooltip = "Fuerza ForcedTraitTierAll = 5 en el cliente para que todos tus traits calculen como tier maximo.",
-    Default = false,
+TraitsGroup:Label({ name = "Lista completa de Config.Traits (" .. tostring(#TRAIT_OPTIONS) .. "). Maximo 6 en el CSV salvo que 'Sin limite de 6 slots' este activo. Snipe Exploit anade snipe extra." })
+local maxTraitTierToggle = TraitsGroup:Toggle({
+    name = "Max Trait Tier (5)",
+    default = false,
     Callback = function(value)
         State.maxTraitTier = value == true
         if State.maxTraitTier then
@@ -1473,13 +1380,10 @@ local maxTraitTierToggle = TraitsGroup:AddToggle("SpikeEvolvedMaxTraitTier", {
         end
     end,
 })
-TraitsGroup:AddLabel("Tier maximo = 5. Solo afecta calculos locales del cliente.", true)
-
-TraitsGroup:AddDivider()
-local snipeExploitToggle = TraitsGroup:AddToggle("SpikeEvolvedSnipeExploit", {
-    Text = "Snipe Exploit",
-    Tooltip = "Inyecta el trait snipe en el calculo local sin gastar uno de los 6 slots del Trait Spoofer. Lejos de la red sube el power minimo (0.72-0.96) y permite super hit con power 1 si el sweet spot es >= 0.52.",
-    Default = false,
+TraitsGroup:Label({ name = "Tier maximo = 5. Solo afecta calculos locales del cliente." })
+local snipeExploitToggle = TraitsGroup:Toggle({
+    name = "Snipe Exploit",
+    default = false,
     Callback = function(value)
         State.snipeExploit = value == true
         if State.snipeExploit then
@@ -1487,10 +1391,9 @@ local snipeExploitToggle = TraitsGroup:AddToggle("SpikeEvolvedSnipeExploit", {
         end
     end,
 })
-local snipeForceSuperToggle = TraitsGroup:AddToggle("SpikeEvolvedSnipeForceSuper", {
-    Text = "Snipe Force Super (payload)",
-    Tooltip = "Fuerza power = 1 y super = true en cada remate (payload de spike) enviado al servidor, con o sin snipe y sin importar la distancia. Solo cliente; el servidor puede aceptarlo o revalidarlo.",
-    Default = false,
+local snipeForceSuperToggle = TraitsGroup:Toggle({
+    name = "Snipe Force Super (payload)",
+    default = false,
     Callback = function(value)
         State.snipeForceSuper = value == true
         if State.snipeForceSuper then
@@ -1498,13 +1401,10 @@ local snipeForceSuperToggle = TraitsGroup:AddToggle("SpikeEvolvedSnipeForceSuper
         end
     end,
 })
-TraitsGroup:AddLabel("Snipe Exploit = trait snipe local sin slot. Force Super = power 1 + super en el payload de cada remate.", true)
-
-TraitsGroup:AddDivider()
-local traitTierEditorToggle = TraitsGroup:AddToggle("SpikeEvolvedTraitTierEditor", {
-    Text = "Trait Tier Editor",
-    Tooltip = "Sustituye el atributo TraitTiers del personaje por uno sintetizado con todos los traits al nivel del slider (0-5).",
-    Default = false,
+TraitsGroup:Label({ name = "Snipe Exploit = trait snipe local sin slot. Force Super = power 1 + super en el payload de cada remate." })
+local traitTierEditorToggle = TraitsGroup:Toggle({
+    name = "Trait Tier Editor",
+    default = false,
     Callback = function(value)
         local enable = value == true
         if enable then
@@ -1517,13 +1417,12 @@ local traitTierEditorToggle = TraitsGroup:AddToggle("SpikeEvolvedTraitTierEditor
         applyTraitTierAttr()
     end,
 })
-local traitTierLevelSlider = TraitsGroup:AddSlider("SpikeEvolvedTraitTierLevel", {
-    Text = "Trait Tier Level",
-    Tooltip = "Nivel de tier (0-5) que devuelve TraitTiers para todos los traits cuando Trait Tier Editor esta activo.",
-    Min = 0,
-    Max = 5,
-    Default = 5,
-    Rounding = 0,
+local traitTierLevelSlider = TraitsGroup:Slider({
+    name = "Trait Tier Level",
+    min = 0,
+    max = 5,
+    default = 5,
+    decimals = 0,
     Callback = function(value)
         State.traitTierLevel = math.clamp(math.floor(tonumber(value) or 5), 0, 5)
         if State.traitTierEditor then
@@ -1531,13 +1430,10 @@ local traitTierLevelSlider = TraitsGroup:AddSlider("SpikeEvolvedTraitTierLevel",
         end
     end,
 })
-TraitsGroup:AddLabel("Trait Tier Editor = TraitTiers sintetico con todos los traits al nivel elegido.", true)
-
-TraitsGroup:AddDivider()
-local traitNoSlotToggle = TraitsGroup:AddToggle("SpikeEvolvedTraitNoSlotLimit", {
-    Text = "Sin limite de 6 slots",
-    Tooltip = "Permite spoofear todos los traits seleccionados a la vez (>6). El calculo local de GetTraitList recorre todos los tokens del CSV. Solo cliente.",
-    Default = false,
+TraitsGroup:Label({ name = "Trait Tier Editor = TraitTiers sintetico con todos los traits al nivel elegido." })
+local traitNoSlotToggle = TraitsGroup:Toggle({
+    name = "Sin limite de 6 slots",
+    default = false,
     Callback = function(value)
         State.traitNoSlotLimit = value == true
         if State.traitNoSlotLimit then
@@ -1545,10 +1441,9 @@ local traitNoSlotToggle = TraitsGroup:AddToggle("SpikeEvolvedTraitNoSlotLimit", 
         end
     end,
 })
-local ownerTraitBypassToggle = TraitsGroup:AddToggle("SpikeEvolvedOwnerTraitBypass", {
-    Text = "Owner Traits Bypass (local)",
-    Tooltip = "Hace que Config.CanUseOwnerTraits devuelva true en el cliente: los chequeos locales de habilidades ownerOnly (Stop Time, Super Spike, gods_descendance, etc.) pasan. Solo cliente.",
-    Default = false,
+local ownerTraitBypassToggle = TraitsGroup:Toggle({
+    name = "Owner Traits Bypass (local)",
+    default = false,
     Callback = function(value)
         State.ownerTraitBypass = value == true
         if State.ownerTraitBypass then
@@ -1557,10 +1452,9 @@ local ownerTraitBypassToggle = TraitsGroup:AddToggle("SpikeEvolvedOwnerTraitBypa
         applyOwnerTraitBypass()
     end,
 })
-local abilityReadySpoofToggle = TraitsGroup:AddToggle("SpikeEvolvedAbilityReadySpoof", {
-    Text = "Local Ability Ready (spoof)",
-    Tooltip = "Spoofea atributos locales de carga/cooldown: StarlightCharge=100, HimoFreezeMeter=1, HimoWaveInRange=true, ZeroSetStacks=max, MirageReadyAt/TyphoonClutchReadyAt/KingSwapCooldownUntil/KingSwapUntil/TimeStopCooldownUntil=0, MirageArmed=false y Solar Core lleno. Solo cliente.",
-    Default = false,
+local abilityReadySpoofToggle = TraitsGroup:Toggle({
+    name = "Local Ability Ready (spoof)",
+    default = false,
     Callback = function(value)
         State.abilityReadySpoof = value == true
         if State.abilityReadySpoof then
@@ -1568,13 +1462,11 @@ local abilityReadySpoofToggle = TraitsGroup:AddToggle("SpikeEvolvedAbilityReadyS
         end
     end,
 })
-TraitsGroup:AddLabel("Sin limite 6 = CSV con todos los traits; Owner Bypass = gate local ownerOnly; Ability Ready = atributos de carga/cooldown locales al maximo.", true)
-
-TraitsGroup:AddDivider()
-local traitPresetSlotDropdown = TraitsGroup:AddDropdown("SpikeEvolvedTraitPresetSlot", {
-    Text = "Trait Preset Slot",
-    Values = { "1", "2", "3" },
-    Default = "1",
+TraitsGroup:Label({ name = "Sin limite 6 = CSV con todos los traits; Owner Bypass = gate local ownerOnly; Ability Ready = atributos de carga/cooldown locales al maximo." })
+local traitPresetSlotDropdown = TraitsGroup:Dropdown({
+    name = "Trait Preset Slot",
+    items = { "1", "2", "3" },
+    default = "1",
     Callback = function(value)
         if type(value) == "table" then
             value = value[1]
@@ -1584,19 +1476,6 @@ local traitPresetSlotDropdown = TraitsGroup:AddDropdown("SpikeEvolvedTraitPreset
 })
 
 local TRAIT_PRESET_FILE = "SpikeEvolvedHub_TraitPresets.json"
-
-local function notifyHub(text)
-    if type(Library.Notify) ~= "function" then
-        return
-    end
-    pcall(function()
-        Library:Notify({
-            Title = "Spike evolved HUB",
-            Description = text,
-            Time = 4,
-        })
-    end)
-end
 
 local function readTraitPresetsFile()
     if type(readfile) ~= "function" then
@@ -1706,6 +1585,19 @@ local function saveTraitPreset()
     ))
 end
 
+local function setControlValue(control, value)
+    if type(control) ~= "table" then
+        return false
+    end
+    if type(control.SetValue) == "function" then
+        return pcall(control.SetValue, control, value)
+    end
+    if type(control.set) == "function" then
+        return pcall(control.set, value)
+    end
+    return false
+end
+
 local function applyTraitPreset(preset)
     if type(preset) ~= "table" then
         return false
@@ -1713,38 +1605,19 @@ local function applyTraitPreset(preset)
     local list = traitMapToList(traitListToMap(preset.traits))
     local level = math.clamp(math.floor(tonumber(preset.traitTierLevel) or 5), 0, 5)
 
-    if traitSpooferDropdown and type(traitSpooferDropdown.SetValue) == "function" then
-        pcall(traitSpooferDropdown.SetValue, traitSpooferDropdown, traitListToMap(list))
-    end
-    if traitSpooferToggle and type(traitSpooferToggle.SetValue) == "function" then
-        pcall(traitSpooferToggle.SetValue, traitSpooferToggle, preset.traitSpoofer == true)
-    end
-    if snipeExploitToggle and type(snipeExploitToggle.SetValue) == "function" then
-        pcall(snipeExploitToggle.SetValue, snipeExploitToggle, preset.snipeExploit == true)
-    end
-    if snipeForceSuperToggle and type(snipeForceSuperToggle.SetValue) == "function" then
-        pcall(snipeForceSuperToggle.SetValue, snipeForceSuperToggle, preset.snipeForceSuper == true)
-    end
-    if maxTraitTierToggle and type(maxTraitTierToggle.SetValue) == "function" then
-        pcall(maxTraitTierToggle.SetValue, maxTraitTierToggle, preset.maxTraitTier == true)
-    end
-    if traitTierEditorToggle and type(traitTierEditorToggle.SetValue) == "function" then
-        pcall(traitTierEditorToggle.SetValue, traitTierEditorToggle, preset.traitTierEditor == true)
-    end
-    if traitTierLevelSlider and type(traitTierLevelSlider.SetValue) == "function" then
-        pcall(traitTierLevelSlider.SetValue, traitTierLevelSlider, level)
-    end
-    if traitNoSlotToggle and type(traitNoSlotToggle.SetValue) == "function" then
-        pcall(traitNoSlotToggle.SetValue, traitNoSlotToggle, preset.traitNoSlotLimit == true)
-    end
-    if ownerTraitBypassToggle and type(ownerTraitBypassToggle.SetValue) == "function" then
-        pcall(ownerTraitBypassToggle.SetValue, ownerTraitBypassToggle, preset.ownerTraitBypass == true)
-    end
-    if abilityReadySpoofToggle and type(abilityReadySpoofToggle.SetValue) == "function" then
-        pcall(abilityReadySpoofToggle.SetValue, abilityReadySpoofToggle, preset.abilityReadySpoof == true)
-    end
+    -- En Eze UI el dropdown multiple espera una lista; el callback sincroniza State.
+    setControlValue(traitSpooferDropdown, list)
+    setControlValue(traitSpooferToggle, preset.traitSpoofer == true)
+    setControlValue(snipeExploitToggle, preset.snipeExploit == true)
+    setControlValue(snipeForceSuperToggle, preset.snipeForceSuper == true)
+    setControlValue(maxTraitTierToggle, preset.maxTraitTier == true)
+    setControlValue(traitTierEditorToggle, preset.traitTierEditor == true)
+    setControlValue(traitTierLevelSlider, level)
+    setControlValue(traitNoSlotToggle, preset.traitNoSlotLimit == true)
+    setControlValue(ownerTraitBypassToggle, preset.ownerTraitBypass == true)
+    setControlValue(abilityReadySpoofToggle, preset.abilityReadySpoof == true)
 
-    -- El slider no dispara callback si el numero coincide: sincronizamos State a mano.
+    -- Los callbacks de Eze UI pueden diferirse; sincronizamos State a mano.
     State.traitTierLevel = level
     State.spoofedTraits = list
     State.spoofedTraitsCSV = table.concat(list, ",")
@@ -1776,21 +1649,19 @@ local function loadTraitPreset()
     notifyHub(("Preset %s cargado"):format(slot))
 end
 
-TraitsGroup:AddButton("SpikeEvolvedTraitPresetSave", {
-    Text = "Save Trait Preset",
-    Tooltip = "Guarda traits spoofeados, toggles de traits y tier en el slot seleccionado.",
+TraitsGroup:Button({
+    name = "Save Trait Preset",
     Callback = function()
         saveTraitPreset()
     end,
 })
-TraitsGroup:AddButton("SpikeEvolvedTraitPresetLoad", {
-    Text = "Load Trait Preset",
-    Tooltip = "Carga el preset del slot seleccionado y actualiza la UI.",
+TraitsGroup:Button({
+    name = "Load Trait Preset",
     Callback = function()
         loadTraitPreset()
     end,
 })
-TraitsGroup:AddLabel("Presets 1-3: guardan/cargan Trait Spoofer, Snipe, Max Tier, Tier Editor y nivel.", true)
+TraitsGroup:Label({ name = "Presets 1-3: guardan/cargan Trait Spoofer, Snipe, Max Tier, Tier Editor y nivel." })
 
 --// Etiquetas de estado
 local lastLabelText = {}
@@ -1810,15 +1681,16 @@ local function setLabel(label, index, text)
     end
     lastLabelText[index] = text
 
-    if isObject(label) and type(label.SetText) == "function" then
-        if pcall(label.SetText, label, text) then
+    if not isObject(label) then
+        return
+    end
+    if type(label.set) == "function" then
+        if pcall(label.set, label, text) then
             return
         end
     end
-    local options = Library.Options
-    local option = options and options[index]
-    if isObject(option) and type(option.SetText) == "function" then
-        pcall(option.SetText, option, text)
+    if type(label.SetText) == "function" then
+        pcall(label.SetText, label, text)
     end
 end
 
@@ -4393,103 +4265,109 @@ stepConnection = RunService.Stepped:Connect(function()
     pcall(updateAutoDiveEze, char, hum, hrp, now, staminaText)
 end)
 
-if type(Library.OnUnload) == "function" then
-    Library:OnUnload(function()
-        alive = false
-        State.autoDive = false
-        State.infiniteStamina = false
-        State.landingMarker = false
-        State.reach = false
-        State.curveServe = false
-        State.autoServe = false
-        State.superServe = false
-        State.hitboxExpander = false
-        State.hitboxVisualizer = false
-        State.ballTracer = false
-        State.infiniteJump = false
-        State.autoBump = false
-        State.perfectSet = false
-        State.autoBlock = false
-        State.forceSweetSpot = false
-        State.combatHud = false
-        State.infiniteSolarBurn = false
-        State.traitTierEditor = false
-        applyTraitTierAttr()
-        State.snipeExploit = false
-        State.snipeForceSuper = false
-        applyHitboxScale()
-        State.autoSpike = false
-        State.curveSpike = false
-        State.traitSpoofer = false
-        State.maxTraitTier = false
-        State.payloadPowerSuper = false
-        State.payloadAerial = false
-        State.payloadDive = false
-        State.payloadCharge = false
-        State.aimAssist = false
-        State.traitNoSlotLimit = false
-        State.ownerTraitBypass = false
-        State.abilityReadySpoof = false
-        State.autoAbility = false
-        State.autoDoubleJump = false
-        State.autoAirDash = false
-        State.autoSetPing = false
-        setWalkSpeedPercent(100)
-        applyOwnerTraitBypass()
-        autoSpikePhase = "idle"
-        if autoBumpPhase == "pressing" then
-            releaseBumpHold()
-        end
-        autoBumpPhase = "idle"
-        if perfectSetCharging then
-            perfectSetAutoActive = false
-            perfectSetCharging = false
-            releaseSetCharge()
-        end
-        State.noCooldowns = false
-        applyNoCooldowns()
-        if overlayFolder then
-            pcall(function()
-                overlayFolder:Destroy()
-            end)
-            overlayFolder = nil
-            hitboxRing = nil
-            tracerBeam = nil
-            tracerTip = nil
-            tracerBillboard = nil
-            tracerLabel = nil
-        end
-        if combatScreenGui then
-            pcall(function()
-                combatScreenGui:Destroy()
-            end)
-            combatScreenGui = nil
-            combatScreenLabel = nil
-        end
-        State.jumpHeightPercent = 100
-        State.jumpHeightMult = 1
-        State.jumpPowerFactor = 1
-        if jumpCharConnection then
-            pcall(function()
-                jumpCharConnection:Disconnect()
-            end)
-        end
-        ezeAutoDiveMoveGoal = nil
-        ezeAutoDiveLastDive = 0
-        State.autoDiveBusy = false
+local function unloadHub()
+    alive = false
+    State.autoDive = false
+    State.infiniteStamina = false
+    State.landingMarker = false
+    State.reach = false
+    State.curveServe = false
+    State.autoServe = false
+    State.superServe = false
+    State.hitboxExpander = false
+    State.hitboxVisualizer = false
+    State.ballTracer = false
+    State.infiniteJump = false
+    State.autoBump = false
+    State.perfectSet = false
+    State.autoBlock = false
+    State.forceSweetSpot = false
+    State.combatHud = false
+    State.infiniteSolarBurn = false
+    State.traitTierEditor = false
+    applyTraitTierAttr()
+    State.snipeExploit = false
+    State.snipeForceSuper = false
+    applyHitboxScale()
+    State.autoSpike = false
+    State.curveSpike = false
+    State.traitSpoofer = false
+    State.maxTraitTier = false
+    State.payloadPowerSuper = false
+    State.payloadAerial = false
+    State.payloadDive = false
+    State.payloadCharge = false
+    State.aimAssist = false
+    State.traitNoSlotLimit = false
+    State.ownerTraitBypass = false
+    State.abilityReadySpoof = false
+    State.autoAbility = false
+    State.autoDoubleJump = false
+    State.autoAirDash = false
+    State.autoSetPing = false
+    setWalkSpeedPercent(100)
+    applyOwnerTraitBypass()
+    autoSpikePhase = "idle"
+    if autoBumpPhase == "pressing" then
+        releaseBumpHold()
+    end
+    autoBumpPhase = "idle"
+    if perfectSetCharging then
+        perfectSetAutoActive = false
+        perfectSetCharging = false
+        releaseSetCharge()
+    end
+    State.noCooldowns = false
+    applyNoCooldowns()
+    if overlayFolder then
         pcall(function()
-            RunService:UnbindFromRenderStep("SpikeEvolvedEzeAutoDiveMove")
+            overlayFolder:Destroy()
         end)
-        hideMarker()
-        if markerFolder then
-            pcall(function()
-                markerFolder:Destroy()
-            end)
-        end
-        if stepConnection then
-            pcall(function()
-                stepConnection:Disconnect()
-            end)
-        end
+        overlayFolder = nil
+        hitboxRing = nil
+        tracerBeam = nil
+        tracerTip = nil
+        tracerBillboard = nil
+        tracerLabel = nil
+    end
+    if combatScreenGui then
+        pcall(function()
+            combatScreenGui:Destroy()
+        end)
+        combatScreenGui = nil
+        combatScreenLabel = nil
+    end
+    State.jumpHeightPercent = 100
+    State.jumpHeightMult = 1
+    State.jumpPowerFactor = 1
+    if jumpCharConnection then
+        pcall(function()
+            jumpCharConnection:Disconnect()
+        end)
+    end
+    ezeAutoDiveMoveGoal = nil
+    ezeAutoDiveLastDive = 0
+    State.autoDiveBusy = false
+    pcall(function()
+        RunService:UnbindFromRenderStep("SpikeEvolvedEzeAutoDiveMove")
+    end)
+    hideMarker()
+    if markerFolder then
+        pcall(function()
+            markerFolder:Destroy()
+        end)
+    end
+    if stepConnection then
+        pcall(function()
+            stepConnection:Disconnect()
+        end)
+    end
+    if GENV.SpikeEvolvedHubUnload == unloadHub then
+        GENV.SpikeEvolvedHubUnload = nil
+    end
+    pcall(function()
+        Library:Unload()
     end)
 end
+
+GENV.SpikeEvolvedHubUnload = unloadHub
