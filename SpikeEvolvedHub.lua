@@ -327,7 +327,48 @@ local originalCanUseOwnerTraits = nil
 if Config and type(Config.CanUseOwnerTraits) == "function" then
     originalCanUseOwnerTraits = Config.CanUseOwnerTraits
 end
+
+local realOwnerTraitsAllowed = nil
+local function isRealOwnerTraitsAllowed()
+    if realOwnerTraitsAllowed ~= nil then
+        return realOwnerTraitsAllowed
+    end
+    if originalCanUseOwnerTraits == nil then
+        realOwnerTraitsAllowed = false
+        return false
+    end
+    local ok, result = pcall(originalCanUseOwnerTraits, LocalPlayer)
+    realOwnerTraitsAllowed = ok and result == true
+    return realOwnerTraitsAllowed
+end
+
+-- Stop Time congela toda la partida y, con Auto Ability activo, se dispara en
+-- bucle. Mientras el bypass este activo en una cuenta sin permisos reales,
+-- ese trait no entra al CSV local.
+local function isBlockedBypassTrait(token)
+    return token == "stop_time" and State.ownerTraitBypass == true and not isRealOwnerTraitsAllowed()
+end
+
 local ownerTraitBypassFn = nil
+
+local function isLocalPlayerArg(who)
+    if who == nil or who == LocalPlayer or who == LocalPlayer.Character then
+        return true
+    end
+    if typeof(who) == "number" then
+        return who == LocalPlayer.UserId
+    end
+    if typeof(who) == "Instance" then
+        if who:IsA("Player") then
+            return who == LocalPlayer
+        end
+        local ok, plr = pcall(function()
+            return Players:GetPlayerFromCharacter(who)
+        end)
+        return ok and plr == LocalPlayer
+    end
+    return false
+end
 
 local function applyOwnerTraitBypass()
     if not Config or originalCanUseOwnerTraits == nil then
@@ -335,8 +376,15 @@ local function applyOwnerTraitBypass()
     end
     if State.ownerTraitBypass then
         if not ownerTraitBypassFn then
-            ownerTraitBypassFn = function()
-                return true
+            ownerTraitBypassFn = function(who)
+                if State.ownerTraitBypass ~= true then
+                    return originalCanUseOwnerTraits(who)
+                end
+                if isLocalPlayerArg(who) then
+                    return true
+                end
+                local ok, result = pcall(originalCanUseOwnerTraits, who)
+                return ok and result == true
             end
         end
         if Config.CanUseOwnerTraits ~= ownerTraitBypassFn then
@@ -633,6 +681,9 @@ local function ensureStaminaHook()
         local function addToken(token)
             token = tostring(token)
             if token == "" or token == "__NONE__" or seen[token] then
+                return
+            end
+            if isBlockedBypassTrait(token) then
                 return
             end
             if Config and type(Config.Traits) == "table" and Config.Traits[token] == nil then
@@ -4170,12 +4221,14 @@ local function updateAutoAbility(now)
     local bestId = nil
     local bestLast = math.huge
     for _, abilityId in ipairs(order) do
-        local last = autoAbilityLastFire[abilityId] or -100
-        if last + 1.25 <= now and last < bestLast then
-            local okReady, isReady = pcall(InputCtl._isTriggerOneShotReady, abilityId)
-            if okReady and isReady == true then
-                bestId = abilityId
-                bestLast = last
+        if abilityId ~= "stop_time" then
+            local last = autoAbilityLastFire[abilityId] or -100
+            if last + 1.25 <= now and last < bestLast then
+                local okReady, isReady = pcall(InputCtl._isTriggerOneShotReady, abilityId)
+                if okReady and isReady == true then
+                    bestId = abilityId
+                    bestLast = last
+                end
             end
         end
     end
