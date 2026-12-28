@@ -167,8 +167,8 @@ local function rawGetAttribute(instance, attr)
     return nil
 end
 
--- El CSV real se conserva y white_storm se agrega al final (Config.GetTraitList
--- procesa todos los tokens, igual que el exploit de snipe del hub V1).
+-- El CSV real se conserva y white_storm se agrega al final: Config.GetTraitList
+-- recorre todos los tokens del CSV.
 local function mergeWhiteStormCSV(realCSV)
     local seen = {}
     local list = {}
