@@ -5,7 +5,7 @@
     Layout: 1 TAB (Main) / 1 seccion (Core)
     Features:
       - Infinite Stamina (local + payload)
-      - Infinite White Storm (chispa 100%, ULTRA 100%, Overdrive infinito local + payload super)
+      - Infinite White Storm (chispa 100%, Overdrive infinito local + payload super)
 --]]
 
 local Players = game:GetService("Players")
@@ -122,7 +122,6 @@ local WHITE_STORM_TRAIT = "white_storm"
 local WHITE_STORM_TIER = 5
 local WHITE_STORM_OVERDRIVE_DUR = (Config and tonumber(Config.WhiteStormOverdriveDur)) or 30
 local WHITE_STORM_SPARK = 100
-local WHITE_STORM_ULTRA = 100
 local WHITE_STORM_NEXT_GAIN = 64
 
 local State = {
@@ -237,9 +236,6 @@ local function ensureHook()
                     end
                     if attr == "WhiteStormNextGain" then
                         return WHITE_STORM_NEXT_GAIN
-                    end
-                    if attr == "WhiteStormUltraPct" then
-                        return WHITE_STORM_ULTRA
                     end
                     if attr == "WhiteStormAwakenedUntil" then
                         return workspace:GetServerTimeNow() + WHITE_STORM_OVERDRIVE_DUR
@@ -429,7 +425,7 @@ CoreGroup:Toggle({
     end,
 })
 
-CoreGroup:Label({ name = "White Storm local tier 5: chispa 100%, ULTRA 100% y Overdrive de 30s renovado siempre (burn infinito). Cada spike sale con power=1, super y gauge llena." })
+CoreGroup:Label({ name = "White Storm local tier 5: chispa 100% y Overdrive de 30s renovado siempre (burn infinito). Cada spike sale con power=1, super y gauge llena. El sub-gauge ULTRA usa el valor real del servidor." })
 CoreGroup:Label({ name = "Spoof local del cliente (HUD, stats y payload). El servidor sigue mandando el estado real de la partida." })
 
 --// Unload
