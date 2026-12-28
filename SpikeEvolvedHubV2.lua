@@ -6,6 +6,7 @@
     Features:
       - Infinite Stamina (local + payload)
       - Infinite White Storm (chispa 100%, Overdrive infinito local + payload super)
+      - Silent Aim para remates (Esquinas / Zona abierta)
 --]]
 
 local Players = game:GetService("Players")
@@ -127,22 +128,30 @@ local WHITE_STORM_NEXT_GAIN = 64
 local State = {
     infiniteStamina = false,
     infiniteWhiteStorm = false,
+    silentAimMode = "Off",
 }
 
---// Remoto de input
+--// Remotos de input
 local inputRemote = nil
+local aimRemote = nil
 do
     local remotes = ReplicatedStorage:FindFirstChild("VBRemotes")
     if remotes then
         inputRemote = remotes:FindFirstChild("Input")
+        aimRemote = remotes:FindFirstChild("Aim")
     end
 end
-if not inputRemote then
+if not inputRemote or not aimRemote then
     task.spawn(function()
         local remotes = ReplicatedStorage:WaitForChild("VBRemotes", 20)
-        local remote = remotes and remotes:WaitForChild("Input", 10)
-        if remote then
-            inputRemote = remote
+        if not remotes then
+            return
+        end
+        if not inputRemote then
+            inputRemote = remotes:WaitForChild("Input", 10)
+        end
+        if not aimRemote then
+            aimRemote = remotes:WaitForChild("Aim", 10)
         end
     end)
 end
@@ -151,6 +160,7 @@ end
 local hookInstalled = false
 local bypassAttrSpoof = false
 local spikePayloadLogged = false
+local silentAimLoggedMode = nil
 
 local function rawGetAttribute(instance, attr)
     if not instance then
@@ -214,6 +224,166 @@ local function setTraitTierInCSV(csv, token, tier)
     return table.concat(list, ",")
 end
 
+--// Silent aim (remates)
+-- El destino del remate viaja en args[2] de "spike" (Input) y "spikeAim" (Aim).
+-- Cambiar solo el envio deja intactas la camara y la prediccion local.
+local function collectCourtPlayerPositions(origin, depth, halfWidth)
+    local positions = {}
+    local seen = {}
+    local localChar = LocalPlayer.Character
+
+    local function addCharacter(char)
+        if not char or char == localChar or seen[char] then
+            return
+        end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or (hum and hum.Health <= 0) then
+            return
+        end
+        local pos = hrp.Position
+        -- Ignora jugadores fuera de la pista (respawn, vestuario, etc.).
+        if math.abs(pos.X - origin.X) > depth + 12
+            or math.abs(pos.Z - origin.Z) > halfWidth + 12
+            or math.abs(pos.Y - origin.Y) > 30 then
+            return
+        end
+        seen[char] = true
+        positions[#positions + 1] = pos
+    end
+
+    local match = InputCtl.Match
+    local teams = match and match.teams
+    local usedTeams = false
+    if type(teams) == "table" then
+        for teamId = 1, 2 do
+            local team = teams[teamId]
+            if type(team) == "table" and type(team.members) == "table" then
+                usedTeams = true
+                for _, member in ipairs(team.members) do
+                    addCharacter(member and member.char)
+                end
+            end
+        end
+    end
+    if not usedTeams then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                addCharacter(plr.Character)
+            end
+        end
+    end
+    return positions
+end
+
+local function resolveSilentAimTarget()
+    local mode = State.silentAimMode
+    if mode ~= "Esquinas" and mode ~= "Zona abierta" then
+        return nil
+    end
+    local match = InputCtl.Match
+    if not match or typeof(match.origin) ~= "Vector3" then
+        return nil
+    end
+    local myTeam = match.myTeam or InputCtl.Team
+    if myTeam ~= 1 and myTeam ~= 2 then
+        return nil
+    end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then
+        return nil
+    end
+
+    local origin = match.origin
+    local side = myTeam == 1 and 1 or -1
+    local depth = tonumber(match.depth) or 33.5
+    local halfWidth = (tonumber(match.width) or 37.5) * 0.5
+    local farDepth = math.max(depth - 1.3, 1.0)
+    -- Margen minimo de 3 studs desde la red para evitar remates pegados a la malla.
+    local nearDepth = math.min(3.0, farDepth)
+    local nearX = origin.X + side * nearDepth
+    local farX = origin.X + side * farDepth
+    local minZ = origin.Z - math.max(halfWidth - 1.15, 1.0)
+    local maxZ = origin.Z + math.max(halfWidth - 1.15, 1.0)
+
+    local positions = collectCourtPlayerPositions(origin, depth, halfWidth)
+    local selfPos = hrp.Position
+
+    -- Distancia al jugador mas cercano (si no hay otros, al propio jugador).
+    local function clearance(x, z)
+        local best = math.huge
+        for _, pos in ipairs(positions) do
+            local dx = x - pos.X
+            local dz = z - pos.Z
+            local dist = math.sqrt(dx * dx + dz * dz)
+            if dist < best then
+                best = dist
+            end
+        end
+        if best == math.huge then
+            local dx = x - selfPos.X
+            local dz = z - selfPos.Z
+            best = math.sqrt(dx * dx + dz * dz)
+        end
+        return best
+    end
+
+    local bestX, bestZ, bestClearance = nil, nil, -math.huge
+    local function consider(x, z)
+        local value = clearance(x, z)
+        if value > bestClearance then
+            bestX, bestZ, bestClearance = x, z, value
+        end
+    end
+
+    if mode == "Esquinas" then
+        -- Las dos esquinas profundas de la mitad rival.
+        consider(farX, minZ)
+        consider(farX, maxZ)
+    else
+        -- Rejilla sobre toda la mitad rival. Se recorre de fondo hacia la red
+        -- para que, en empate, gane el punto mas profundo.
+        local step = 1.25
+        local nx = math.max(1, math.ceil((farX - nearX) / step))
+        local nz = math.max(1, math.ceil((maxZ - minZ) / step))
+        for ix = nx, 0, -1 do
+            local x = nearX + (farX - nearX) * (ix / nx)
+            for iz = 0, nz do
+                local z = minZ + (maxZ - minZ) * (iz / nz)
+                consider(x, z)
+            end
+        end
+    end
+
+    if not bestX or not bestZ then
+        return nil
+    end
+    return Vector3.new(bestX, origin.Y, bestZ), bestClearance
+end
+
+-- Alinea la pose/facing que viaja en el payload con el destino real del remate.
+local function applySilentAim(args, target)
+    args[2] = target
+    local payload = args[3]
+    if type(payload) ~= "table" then
+        return
+    end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local cam = workspace.CurrentCamera
+    local from = (cam and cam.CFrame.Position) or (hrp and hrp.Position)
+    if not from then
+        return
+    end
+    local dir = target - from
+    local flat = Vector3.new(dir.X, 0, dir.Z)
+    if flat.Magnitude > 0.05 then
+        payload.airFaceXZ = flat.Unit
+        payload.airPitchRad = math.atan2(dir.Y, flat.Magnitude)
+    end
+end
+
 local function ensureHook()
     if hookInstalled then
         return true
@@ -268,11 +438,38 @@ local function ensureHook()
                 end
             end
 
-            if inputRemote and self == inputRemote and (method == "FireServer" or method == "fireServer") then
+            local isInputRemote = inputRemote ~= nil and self == inputRemote
+            local isAimRemote = aimRemote ~= nil and self == aimRemote
+            if (isInputRemote or isAimRemote) and (method == "FireServer" or method == "fireServer") then
                 local args = table.pack(...)
                 local action = args[1]
                 local payload = args[3]
-                if type(payload) == "table" then
+
+                local dumpAiming = InputCtl._dumpGrabActive == true
+                    or (tonumber(InputCtl._dumpFreeAimUntil) or 0) > os.clock()
+                if State.silentAimMode ~= "Off" and InputCtl.Serving ~= true and not dumpAiming
+                    and (action == "spike" or action == "spikeAim")
+                    and typeof(args[2]) == "Vector3" then
+                    local isRealSpike = action == "spike" and type(payload) == "table"
+                        and payload.dumpSpike ~= true and payload.power ~= nil
+                    local isSpikeAim = action == "spikeAim" and type(payload) == "table"
+                    if isRealSpike or isSpikeAim then
+                        local okTarget, target, clearance = pcall(resolveSilentAimTarget)
+                        if okTarget and typeof(target) == "Vector3" then
+                            applySilentAim(args, target)
+                            if silentAimLoggedMode ~= State.silentAimMode then
+                                silentAimLoggedMode = State.silentAimMode
+                                print(("[Spike evolved HUB V2] silent aim (%s): target=(%.1f, %.1f, %.1f), margen libre=%.1f"):format(
+                                    State.silentAimMode,
+                                    target.X, target.Y, target.Z,
+                                    tonumber(clearance) or 0
+                                ))
+                            end
+                        end
+                    end
+                end
+
+                if isInputRemote and type(payload) == "table" then
                     if State.infiniteStamina and (payload.stamina ~= nil or action == "dive") then
                         payload.stamina = 1
                         if action == "dive" or payload.exhausted ~= nil then
@@ -294,6 +491,7 @@ local function ensureHook()
                         end
                     end
                 end
+
                 return oldNamecall(self, table.unpack(args, 1, args.n))
             end
 
@@ -422,8 +620,8 @@ local stepConnection = RunService.Stepped:Connect(function()
 end)
 
 if not ensureHook() then
-    warn("[Spike evolved HUB V2] hookmetamethod/getnamecallmethod no disponibles: el spoof de atributos no se aplicara.")
-    notifyHub("Tu executor no soporta hookmetamethod; el spoof de White Storm no funcionara.")
+    warn("[Spike evolved HUB V2] hookmetamethod/getnamecallmethod no disponibles: ni el spoof de atributos ni el silent aim se aplicaran.")
+    notifyHub("Tu executor no soporta hookmetamethod; White Storm y Silent Aim no funcionaran.")
 end
 
 --// Eze UI
@@ -477,9 +675,27 @@ CoreGroup:Toggle({
 CoreGroup:Label({ name = "White Storm local tier 5: chispa 100% y Overdrive de 30s renovado siempre (burn infinito). Cada spike sale con power=1, super, gauge llena, sweetSpot=1 e idealSpot=true. El sub-gauge ULTRA usa el valor real del servidor." })
 CoreGroup:Label({ name = "Spoof local del cliente (HUD, stats y payload). El servidor sigue mandando el estado real de la partida." })
 
+CoreGroup:Dropdown({
+    name = "Silent Aim (remates)",
+    items = { "Off", "Esquinas", "Zona abierta" },
+    default = "Off",
+    Callback = function(value)
+        if type(value) == "table" then
+            value = value[1]
+        end
+        State.silentAimMode = value or "Off"
+        silentAimLoggedMode = nil
+        print("[Spike evolved HUB V2] silent aim: " .. tostring(State.silentAimMode))
+    end,
+})
+
+CoreGroup:Label({ name = "Solo remates (no saques). Cambia el destino que viaja en Input/spike y Aim/spikeAim sin mover tu camara. Esquinas: de las dos esquinas profundas de la mitad rival, la mas alejada de todos los jugadores. Zona abierta: punto de la mitad rival con mayor distancia al jugador mas cercano." })
+
 --// Unload
 local function unloadHub()
     State.infiniteStamina = false
+    State.silentAimMode = "Off"
+    silentAimLoggedMode = nil
     if State.infiniteWhiteStorm then
         State.infiniteWhiteStorm = false
         disableWhiteStormLocal()
@@ -504,4 +720,4 @@ end
 
 GENV.SpikeEvolvedHubUnload = unloadHub
 
-print("[Spike evolved HUB V2] Cargado OK (Eze UI, Infinite Stamina + Infinite White Storm)")
+print("[Spike evolved HUB V2] Cargado OK (Eze UI, Infinite Stamina + Infinite White Storm + Silent Aim)")
