@@ -150,6 +150,7 @@ end
 --// Hooks
 local hookInstalled = false
 local bypassAttrSpoof = false
+local spikePayloadLogged = false
 
 local function rawGetAttribute(instance, attr)
     if not instance then
@@ -287,6 +288,10 @@ local function ensureHook()
                         payload.sweetSpot = 1
                         payload.idealSpot = true
                         payload.noGauge = nil
+                        if not spikePayloadLogged then
+                            spikePayloadLogged = true
+                            print("[Spike evolved HUB V2] payload de spike modificado: power=1, super=true, gauge llena, sweetSpot=1, idealSpot=true")
+                        end
                     end
                 end
                 return oldNamecall(self, table.unpack(args, 1, args.n))
@@ -416,7 +421,10 @@ local stepConnection = RunService.Stepped:Connect(function()
     applyInfiniteStamina(LocalPlayer.Character)
 end)
 
-ensureHook()
+if not ensureHook() then
+    warn("[Spike evolved HUB V2] hookmetamethod/getnamecallmethod no disponibles: el spoof de atributos no se aplicara.")
+    notifyHub("Tu executor no soporta hookmetamethod; el spoof de White Storm no funcionara.")
+end
 
 --// Eze UI
 local Window = Library:window({
@@ -452,7 +460,10 @@ CoreGroup:Toggle({
     Callback = function(value)
         local enable = value == true
         if enable then
-            ensureHook()
+            if not ensureHook() then
+                notifyHub("hookmetamethod no disponible en este executor")
+            end
+            spikePayloadLogged = false
             State.infiniteWhiteStorm = true
             logRealWhiteStormState(LocalPlayer.Character)
             enableWhiteStormLocal()
