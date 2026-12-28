@@ -161,6 +161,21 @@ local hookInstalled = false
 local bypassAttrSpoof = false
 local spikePayloadLogged = false
 local silentAimLoggedMode = nil
+local boolCastFixLogged = {}
+
+-- Metodos del engine cuyo parametro booleano puede recibir un Vector3 tras un
+-- update del juego (p.ej. Humanoid:Move(dir, relativeToCamera) o
+-- FindFirstChild(name, recursive)). El cast falla dentro de InputCtl.Step y
+-- aborta el frame completo; se coerciona a false, que es el valor que el
+-- cliente ya usa en el resto de llamadas del dump.
+local BOOL_ARG_INDEX = {
+    Move = 2,
+    FindFirstChild = 2,
+    FindFirstChildWhichIsA = 2,
+    SetStateEnabled = 2,
+    BindAction = 3,
+    BindActionAtPriority = 3,
+}
 
 local function rawGetAttribute(instance, attr)
     if not instance then
@@ -411,6 +426,26 @@ local function ensureHook()
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             local method = getnamecallmethod()
+
+            local boolIndex = BOOL_ARG_INDEX[method]
+            if boolIndex then
+                local argCount = select("#", ...)
+                if argCount >= boolIndex and typeof(select(boolIndex, ...)) == "Vector3" then
+                    local callArgs = table.pack(...)
+                    callArgs[boolIndex] = false
+                    if not boolCastFixLogged[method] then
+                        boolCastFixLogged[method] = true
+                        local className = "?"
+                        pcall(function()
+                            className = self.ClassName
+                        end)
+                        print(("[Spike evolved HUB V2] cast Vector3->bool evitado en %s:%s (arg %d)"):format(
+                            tostring(className), tostring(method), boolIndex
+                        ))
+                    end
+                    return oldNamecall(self, table.unpack(callArgs, 1, callArgs.n))
+                end
+            end
 
             if method == "GetAttribute" then
                 local attr = ...
