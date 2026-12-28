@@ -284,6 +284,8 @@ local function ensureHook()
                         payload.super = true
                         payload.gaugeFill = 1
                         payload.gaugeSuper = true
+                        payload.sweetSpot = 1
+                        payload.idealSpot = true
                         payload.noGauge = nil
                     end
                 end
@@ -322,6 +324,41 @@ end
 -- spoof de GetAttribute mientras el toggle esta activo.
 local whiteStormSavedValue = nil
 local whiteStormWrittenValue = nil
+
+local function csvHasWhiteStorm(csv)
+    if type(csv) ~= "string" or csv == "" then
+        return false
+    end
+    return string.find("," .. csv .. ",", "," .. WHITE_STORM_TRAIT .. ",", 1, true) ~= nil
+end
+
+local function logRealWhiteStormState(char)
+    local instances = {}
+    if char then
+        instances[#instances + 1] = char
+    end
+    instances[#instances + 1] = LocalPlayer
+    local owns = false
+    for _, inst in ipairs(instances) do
+        for _, attr in ipairs({ "TraitsCSV", "AdminTempTraitsCSV", "ForcedTraitsCSV" }) do
+            if csvHasWhiteStorm(rawGetAttribute(inst, attr)) then
+                owns = true
+            end
+        end
+        if rawGetAttribute(inst, "LoanedTrait") == WHITE_STORM_TRAIT then
+            owns = true
+        end
+    end
+    local untilTime = 0
+    for _, inst in ipairs(instances) do
+        local value = tonumber(rawGetAttribute(inst, "WhiteStormAwakenedUntil")) or 0
+        if value > untilTime then
+            untilTime = value
+        end
+    end
+    local remaining = math.max(0, untilTime - workspace:GetServerTimeNow())
+    print(("[Spike evolved HUB V2] white_storm real: %s | overdrive real restante: %.1fs"):format(owns and "SI" or "NO", remaining))
+end
 
 local function enableWhiteStormLocal()
     local char = LocalPlayer.Character
@@ -417,6 +454,7 @@ CoreGroup:Toggle({
         if enable then
             ensureHook()
             State.infiniteWhiteStorm = true
+            logRealWhiteStormState(LocalPlayer.Character)
             enableWhiteStormLocal()
         else
             State.infiniteWhiteStorm = false
@@ -425,7 +463,7 @@ CoreGroup:Toggle({
     end,
 })
 
-CoreGroup:Label({ name = "White Storm local tier 5: chispa 100% y Overdrive de 30s renovado siempre (burn infinito). Cada spike sale con power=1, super y gauge llena. El sub-gauge ULTRA usa el valor real del servidor." })
+CoreGroup:Label({ name = "White Storm local tier 5: chispa 100% y Overdrive de 30s renovado siempre (burn infinito). Cada spike sale con power=1, super, gauge llena, sweetSpot=1 e idealSpot=true. El sub-gauge ULTRA usa el valor real del servidor." })
 CoreGroup:Label({ name = "Spoof local del cliente (HUD, stats y payload). El servidor sigue mandando el estado real de la partida." })
 
 --// Unload
