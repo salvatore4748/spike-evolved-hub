@@ -6,7 +6,7 @@
     Features:
       - Infinite Stamina (local + payload)
       - Infinite White Storm (chispa 100%, Overdrive infinito local + payload super)
-      - Silent Aim para remates (Esquinas / Zona abierta)
+      - Silent Aim para remates y saques (Esquinas / Zona abierta)
 --]]
 
 local Players = game:GetService("Players")
@@ -224,8 +224,9 @@ local function setTraitTierInCSV(csv, token, tier)
     return table.concat(list, ",")
 end
 
---// Silent aim (remates)
--- El destino del remate viaja en args[2] de "spike" (Input) y "spikeAim" (Aim).
+--// Silent aim (remates y saques)
+-- El destino viaja en args[2]: "spike"/"spikeStart" (Input), "spikeAim" (Aim)
+-- y "bump" (Input) cuando Serving y Tossed estan activos.
 -- Cambiar solo el envio deja intactas la camara y la prediccion local.
 local function collectCourtPlayerPositions(origin, depth, halfWidth)
     local positions = {}
@@ -276,7 +277,7 @@ local function collectCourtPlayerPositions(origin, depth, halfWidth)
     return positions
 end
 
-local function resolveSilentAimTarget()
+local function resolveSilentAimTarget(isServe)
     local mode = State.silentAimMode
     if mode ~= "Esquinas" and mode ~= "Zona abierta" then
         return nil
@@ -300,8 +301,14 @@ local function resolveSilentAimTarget()
     local depth = tonumber(match.depth) or 33.5
     local halfWidth = (tonumber(match.width) or 37.5) * 0.5
     local farDepth = math.max(depth - 1.3, 1.0)
-    -- Margen minimo de 3 studs desde la red para evitar remates pegados a la malla.
-    local nearDepth = math.min(3.0, farDepth)
+    local nearDepth
+    if isServe then
+        -- Un saque demasiado corto suele morir en la red: minimo 16 studs desde la red.
+        nearDepth = math.min(16.0, farDepth)
+    else
+        -- Margen minimo de 3 studs desde la red para evitar remates pegados a la malla.
+        nearDepth = math.min(3.0, farDepth)
+    end
     local nearX = origin.X + side * nearDepth
     local farX = origin.X + side * farDepth
     local minZ = origin.Z - math.max(halfWidth - 1.15, 1.0)
@@ -369,11 +376,19 @@ local function applySilentAim(args, target)
     if type(payload) ~= "table" then
         return
     end
+    -- Si el aim original traia curva, se anula para no mezclar dos destinos.
+    if payload.curveFrom ~= nil then
+        payload.curveFrom = nil
+    end
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local cam = workspace.CurrentCamera
     local from = (cam and cam.CFrame.Position) or (hrp and hrp.Position)
     if not from then
+        return
+    end
+    -- Solo los payloads de spike/spikeAim llevan pose aerea; bump no la usa.
+    if payload.airFaceXZ == nil and payload.airPitchRad == nil then
         return
     end
     local dir = target - from
@@ -445,26 +460,49 @@ local function ensureHook()
                 local action = args[1]
                 local payload = args[3]
 
+                local serving = InputCtl.Serving == true
+                local tossedForServe = serving and InputCtl.Tossed == true
                 local dumpAiming = InputCtl._dumpGrabActive == true
                     or (tonumber(InputCtl._dumpFreeAimUntil) or 0) > os.clock()
-                if State.silentAimMode ~= "Off" and InputCtl.Serving ~= true and not dumpAiming
-                    and (action == "spike" or action == "spikeAim")
+
+                local silentKind = nil
+                if State.silentAimMode ~= "Off" and not dumpAiming
                     and typeof(args[2]) == "Vector3" then
-                    local isRealSpike = action == "spike" and type(payload) == "table"
-                        and payload.dumpSpike ~= true and payload.power ~= nil
-                    local isSpikeAim = action == "spikeAim" and type(payload) == "table"
-                    if isRealSpike or isSpikeAim then
-                        local okTarget, target, clearance = pcall(resolveSilentAimTarget)
-                        if okTarget and typeof(target) == "Vector3" then
-                            applySilentAim(args, target)
-                            if silentAimLoggedMode ~= State.silentAimMode then
-                                silentAimLoggedMode = State.silentAimMode
-                                print(("[Spike evolved HUB V2] silent aim (%s): target=(%.1f, %.1f, %.1f), margen libre=%.1f"):format(
-                                    State.silentAimMode,
-                                    target.X, target.Y, target.Z,
-                                    tonumber(clearance) or 0
-                                ))
+                    local isSpikeGroup = action == "spike" or action == "spikeAim"
+                        or action == "spikeStart" or action == "curveAim"
+                    if isSpikeGroup and not serving then
+                        if action == "spike" then
+                            if type(payload) == "table" and payload.dumpSpike ~= true
+                                and payload.power ~= nil then
+                                silentKind = "remate"
                             end
+                        elseif action == "spikeAim" then
+                            if type(payload) == "table" then
+                                silentKind = "remate"
+                            end
+                        else
+                            silentKind = "remate"
+                        end
+                    elseif tossedForServe and (action == "bump" or action == "bumpAim") then
+                        if action == "bumpAim" or (type(payload) == "table" and payload.power ~= nil) then
+                            silentKind = "saque"
+                        end
+                    end
+                end
+
+                if silentKind then
+                    local isServe = silentKind == "saque"
+                    local okTarget, target, clearance = pcall(resolveSilentAimTarget, isServe)
+                    if okTarget and typeof(target) == "Vector3" then
+                        applySilentAim(args, target)
+                        local logKey = State.silentAimMode .. "|" .. silentKind
+                        if silentAimLoggedMode ~= logKey then
+                            silentAimLoggedMode = logKey
+                            print(("[Spike evolved HUB V2] silent aim (%s, %s): target=(%.1f, %.1f, %.1f), margen libre=%.1f"):format(
+                                State.silentAimMode, silentKind,
+                                target.X, target.Y, target.Z,
+                                tonumber(clearance) or 0
+                            ))
                         end
                     end
                 end
@@ -676,7 +714,7 @@ CoreGroup:Label({ name = "White Storm local tier 5: chispa 100% y Overdrive de 3
 CoreGroup:Label({ name = "Spoof local del cliente (HUD, stats y payload). El servidor sigue mandando el estado real de la partida." })
 
 CoreGroup:Dropdown({
-    name = "Silent Aim (remates)",
+    name = "Silent Aim (remates/saques)",
     items = { "Off", "Esquinas", "Zona abierta" },
     default = "Off",
     Callback = function(value)
@@ -689,7 +727,7 @@ CoreGroup:Dropdown({
     end,
 })
 
-CoreGroup:Label({ name = "Solo remates (no saques). Cambia el destino que viaja en Input/spike y Aim/spikeAim sin mover tu camara. Esquinas: de las dos esquinas profundas de la mitad rival, la mas alejada de todos los jugadores. Zona abierta: punto de la mitad rival con mayor distancia al jugador mas cercano." })
+CoreGroup:Label({ name = "Remates y saques. Cambia el destino que viaja en Input/spike y Aim/spikeAim, y en Input/bump cuando estas sacando (Serving + Tossed), sin mover tu camara. Esquinas: de las dos esquinas profundas de la mitad rival, la mas alejada de todos los jugadores. Zona abierta: punto de la mitad rival con mayor distancia al jugador mas cercano. En saques la zona abierta empieza a 16 studs de la red." })
 
 --// Unload
 local function unloadHub()
